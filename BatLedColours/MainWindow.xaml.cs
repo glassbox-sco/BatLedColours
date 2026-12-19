@@ -318,8 +318,12 @@ public partial class MainWindow : Window
         _animTimer.Tick += (_, _) => NextPreviewFrame();
         LabelSuggestions.Text = "Usual labels: P1B1 to P4B10, P1START, P1COIN, SELECT, EXIT, PAUSE, TRACKBALL.";
 
+        AutoUpdateBox.IsChecked = _settings.CheckForUpdates;
         _loading = false;
         LoadEverything(keepSystem: false);
+
+        if (_settings.CheckForUpdates)
+            Loaded += async (_, _) => await CheckForUpdatesAsync(userAsked: false);
     }
 
     /// <summary>First run: borrow the folders already chosen in BatLedBlinky, if it's installed.</summary>
@@ -1966,6 +1970,68 @@ public partial class MainWindow : Window
         {
             SetStatus(AddColourStatus, "\u2717  Couldn't add it: " + ex.Message, Bad);
         }
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    UpdateInfo? _update;
+
+    async System.Threading.Tasks.Task CheckForUpdatesAsync(bool userAsked)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        if (userAsked) SetStatus(UpdateStatus, "Checking...", Muted);
+        var (update, problem) = await UpdateCheck.CheckAsync(AppInfo.Version);
+        CheckUpdatesButton.IsEnabled = true;
+
+        if (update != null)
+        {
+            _update = update;
+            SetStatus(UpdateStatus, $"Version {update.Version} is available (you have {AppInfo.Version}).", Warn);
+            // Unasked, a version the user chose to skip isn't pushed at them again.
+            if (userAsked || !string.Equals(_settings.SkippedVersion, update.Version, StringComparison.OrdinalIgnoreCase))
+            {
+                UpdateButton.Content = $"Update to {update.Version}";
+                UpdateButton.Visibility = Visibility.Visible;
+                Footer($"BatLedColours {update.Version} is available. Press Update in the top right to download it.");
+            }
+        }
+        else if (problem != null)
+        {
+            if (userAsked) SetStatus(UpdateStatus, problem, Muted);
+        }
+        else
+        {
+            SetStatus(UpdateStatus, $"\u2713  You have the newest version ({AppInfo.Version}).", Good);
+        }
+    }
+
+    void UpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_update == null) return;
+        var notes = _update.Notes.Trim();
+        if (notes.Length > 600) notes = notes[..600] + "...";
+        var answer = MessageBox.Show(
+            $"BatLedColours {_update.Version} is available (you have {AppInfo.Version})." +
+            (notes.Length > 0 ? "\n\nWhat's new:\n" + notes : "") +
+            "\n\nOpen the download page now? Choose No to skip this version.",
+            AppTitle, MessageBoxButton.YesNoCancel, MessageBoxImage.Information);
+        if (answer == MessageBoxResult.Yes) OpenShell(_update.Url);
+        else if (answer == MessageBoxResult.No)
+        {
+            _settings.SkippedVersion = _update.Version;
+            _settings.Save();
+            UpdateButton.Visibility = Visibility.Collapsed;
+            Footer($"Version {_update.Version} skipped. Check for updates on the About tab any time.");
+        }
+    }
+
+    async void CheckUpdates_Click(object sender, RoutedEventArgs e) => await CheckForUpdatesAsync(userAsked: true);
+
+    void AutoUpdate_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.CheckForUpdates = AutoUpdateBox.IsChecked == true;
+        _settings.Save();
     }
 
     // ------------------------------------------------------------------ about tab and helpers

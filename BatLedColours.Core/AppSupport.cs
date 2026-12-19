@@ -11,7 +11,7 @@ namespace BatLedColours.Core;
 public static class AppInfo
 {
     public const string Name = "BatLedColours";
-    public const string Author = "Calum Roberts";
+    public const string Author = "Calum Roberts and Claude (Anthropic)";
     public const int YearMade = 2026;
     public const string Description =
         "BatLedColours sets the arcade button colours for every game an emulator runs, and saves them into " +
@@ -22,6 +22,10 @@ public static class AppInfo
     public const string WebsiteUrl = "https://glassbox-sco.github.io/BatLedColours/";
     public const string SisterAppUrl = "https://github.com/glassbox-sco/BatLedBlinky";
     public static string IssuesUrl => RepositoryUrl + "/issues";
+    public static string ReleasesUrl => RepositoryUrl + "/releases/latest";
+
+    /// <summary>GitHub's public API for this repository's newest release (no sign-in needed).</summary>
+    public const string LatestReleaseApi = "https://api.github.com/repos/glassbox-sco/BatLedColours/releases/latest";
 
     public static string Copyright => "\u00a9 " + YearMade + " " + Author;
 
@@ -43,6 +47,8 @@ public sealed class AppSettings
     public string LedBlinkyFolder { get; set; } = "";
     public string RomsFolder { get; set; } = "";
     public bool MameGamesUnderMame { get; set; } = true;
+    public bool CheckForUpdates { get; set; } = true;
+    public string SkippedVersion { get; set; } = "";
     public string LastSystem { get; set; } = "";
     public List<string> RecentColours { get; set; } = new();
     public CabinetSpec Cabinet { get; set; } = new();

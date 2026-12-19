@@ -47,6 +47,10 @@ The **Colours** tab lists the colours in LEDBlinky's `Color-RGB.ini` and lets yo
 - MAME-family systems (`fbneo`, `neogeo`, `cps1/2/3` and so on) are saved under **MAME**, because LEDBlinky treats any emulator whose name contains "MAME" as MAME. You can turn this off on the Setup tab.
 - Only colours are changed. Input codes, spoken names, front-end settings and everything else in the file stay as they were.
 
+## Updates
+
+When it starts, the app asks GitHub whether a newer release exists (it only reads the public release page; nothing is downloaded or installed by itself). If there is one, an *Update* button appears in the top right: it shows what's new and opens the download page, or lets you skip that version. You can check by hand, or turn the start-up check off, on the About tab.
+
 ## Safety
 
 - Before every save the old `LEDBlinkyControls.xml` is copied to `%AppData%\BatLedColours\backups` (the newest 20 are kept). *Open backups folder* is on the Setup tab.
@@ -61,7 +65,7 @@ dotnet publish BatLedColours/BatLedColours.csproj -c Release -r win-x64 --self-c
 dotnet run --project BatLedColours.SelfTest
 ```
 
-Version 0.1.0 (beta). Made in 2026 by Calum Roberts (see [CONTRIBUTORS](CONTRIBUTORS.md)). The version and author live in `Directory.Build.props`. To release, push a tag such as `v0.1.0` and the workflow attaches `BatLedColours.exe` to a GitHub release.
+Version 0.2.0 (beta). Made in 2026 by Calum Roberts and Claude (Anthropic) (see [CONTRIBUTORS](CONTRIBUTORS.md)). The version and author live in `Directory.Build.props`. To release, push a tag such as `v0.2.0` and the workflow attaches `BatLedColours.exe` to a GitHub release.
 
 Layout: `BatLedColours` is the window, `BatLedColours.Core` is the logic (reading and saving LEDBlinky's files, finding games), `BatLedColours.SelfTest` checks it, `assets` holds the icon, `docs` is the website.
 

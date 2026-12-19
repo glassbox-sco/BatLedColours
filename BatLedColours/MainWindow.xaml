@@ -39,6 +39,8 @@
             BorderThickness="0,0,0,1" Padding="24,16">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="UpdateButton" Visibility="Collapsed" Margin="0,0,12,0" Click="UpdateButton_Click"
+                  Style="{StaticResource AccentButton}" ToolTip="Opens the download page for the new version"/>
           <Border x:Name="StatusPill" CornerRadius="14" Padding="14,6" VerticalAlignment="Center"
                   Background="{StaticResource Panel2Brush}">
             <TextBlock x:Name="StatusPillText" FontWeight="SemiBold" Text="Checking..."/>
@@ -809,8 +811,13 @@
               <Button x:Name="AboutWebsiteButton" Content="Website" Margin="0,0,10,10" Click="OpenLink_Click"/>
               <Button x:Name="AboutIssuesButton" Content="Report a problem" Margin="0,0,10,10" Click="OpenLink_Click"/>
               <Button x:Name="AboutSisterButton" Content="Get BatLedBlinky" Margin="0,0,10,10" Click="OpenLink_Click"/>
+              <Button x:Name="CheckUpdatesButton" Content="Check for updates" Margin="0,0,10,10" Click="CheckUpdates_Click"/>
               <Button Content="Open settings folder" Margin="0,0,10,10" Click="OpenDataFolder_Click"/>
             </WrapPanel>
+
+            <TextBlock x:Name="UpdateStatus" Margin="0,4,0,0" TextWrapping="Wrap"/>
+            <CheckBox x:Name="AutoUpdateBox" Content="Check for updates when the app starts" Margin="0,12,0,0"
+                      Checked="AutoUpdate_Changed" Unchecked="AutoUpdate_Changed"/>
 
             <TextBlock Style="{StaticResource Muted}" Margin="0,14,0,0"
                        Text="BatLedColours is an independent project. It is not made by, affiliated with or endorsed by LEDBlinky, RetroBat or Ultimarc. Those names belong to their owners."/>

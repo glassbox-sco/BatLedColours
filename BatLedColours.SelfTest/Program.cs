@@ -69,6 +69,7 @@ public static class Program
             Names(root);
             Wiring(root);
             Animations(root);
+            Updates();
             RealFiles(root);
         }
         catch (Exception ex)
@@ -236,6 +237,18 @@ public static class Program
         var mame = ControlsFile.NewEmpty();
         mame.CreateDefaultLayout("MAME", new Dictionary<string, string> { ["P1_BUTTON1"] = "Red" });
         Check(mame.ToXml().Contains("inputCodes=\"\""), "a MAME default needs no codes");
+    }
+
+    static void Updates()
+    {
+        Console.WriteLine("Update check");
+        Check(UpdateCheck.Parse("v0.2.0") == new Version(0, 2, 0) && UpdateCheck.Parse("1.3") == new Version(1, 3, 0), "reads release tags");
+        Check(UpdateCheck.Parse("v1.0.0-beta") == new Version(1, 0, 0) && UpdateCheck.Parse("latest") == null, "ignores suffixes and junk");
+        Check(UpdateCheck.IsNewer("v0.3.0", "0.2.0") && !UpdateCheck.IsNewer("v0.2.0", "0.2.0") && !UpdateCheck.IsNewer("0.1.9", "0.2.0"), "compares versions");
+        Check(UpdateCheck.IsNewer("0.10.0", "0.9.0"), "compares numbers, not text");
+        var info = UpdateCheck.FromJson("{\"tag_name\":\"v0.3.0\",\"html_url\":\"https://example.org/r\",\"body\":\"Notes\",\"draft\":false}");
+        Check(info is { Version: "0.3.0", Url: "https://example.org/r", Notes: "Notes" }, "reads GitHub's release JSON");
+        Check(UpdateCheck.FromJson("{\"tag_name\":\"v0.3.0\",\"draft\":true}") == null && UpdateCheck.FromJson("{\"name\":\"x\"}") == null, "ignores drafts and untagged releases");
     }
 
     static void Animations(string root)
