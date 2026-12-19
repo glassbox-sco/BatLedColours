@@ -73,6 +73,14 @@ public sealed class CabButtonVm
     public string Tip { get; init; } = "";
 }
 
+public sealed class PlayerVm
+{
+    public string Title { get; init; } = "";
+    public IReadOnlyList<CabButtonVm> StartCoin { get; init; } = Array.Empty<CabButtonVm>();
+    public IReadOnlyList<CabButtonVm> Buttons { get; init; } = Array.Empty<CabButtonVm>();
+    public int Columns { get; init; } = 3;
+}
+
 public sealed class PaletteRow
 {
     public string Name { get; init; } = "";
@@ -106,6 +114,8 @@ public partial class MainWindow : Window
     ColourPalette _palette = ColourPalette.BuiltIn();
     ColorsIni _colorsIni = new();
     EmulatorNames _names = new();
+    Cabinet _wiring = Cabinet.Assumed();
+    Cabinet _cabinet = Cabinet.Assumed();
 
     List<GameItem> _games = new();
     SystemItem? _system;
@@ -245,6 +255,113 @@ public partial class MainWindow : Window
         _palette = ColourPalette.Load(PalettePath);
         _colorsIni = ColorsIni.Load(LedBlinkyFolder.Length == 0 ? null : Path.Combine(LedBlinkyFolder, ColorsIni.FileName));
         _names = EmulatorNames.Load(Detector.LooksLikeRetroBat(RetroBatPath) ? RetroBatPath : null);
+        _wiring = Cabinet.Load(LedBlinkyFolder.Length == 0 ? null : Path.Combine(LedBlinkyFolder, Cabinet.FileName), _controls);
+        BuildCabinet();
+    }
+
+    /// <summary>The cabinet to draw: read from the wiring, or as the user set it up by hand on the Setup tab.</summary>
+    void BuildCabinet()
+    {
+        var spec = _settings.Cabinet;
+        _cabinet = spec.Manual ? Cabinet.FromSpec(spec, _wiring.FromWiring ? _wiring : null) : _wiring;
+        _controls.WiringCodes = _cabinet.Codes;
+        FillCabinetForm();
+        RefreshCabinetSummary();
+    }
+
+    bool _fillingForm;
+
+    void FillCabinetForm()
+    {
+        _fillingForm = true;
+        try
+        {
+            var spec = _settings.Cabinet.Manual ? _settings.Cabinet.Clamped() : CabinetSpec.From(_cabinet);
+            ManualCabinetBox.IsChecked = _settings.Cabinet.Manual;
+            PlayersSlider.Value = spec.Players;
+            ButtonsSlider.Value = spec.ButtonsPerPlayer;
+            StartBox.IsChecked = spec.StartButtons;
+            CoinBox.IsChecked = spec.CoinButtons;
+            MenuButtonsBox.Text = string.Join(", ", spec.MenuButtons);
+            PlayersValue.Text = spec.Players.ToString();
+            ButtonsValue.Text = spec.ButtonsPerPlayer.ToString();
+            CabinetForm.IsEnabled = _settings.Cabinet.Manual;
+            CabinetForm.Opacity = _settings.Cabinet.Manual ? 1 : 0.55;
+        }
+        finally { _fillingForm = false; }
+    }
+
+    void RefreshCabinetSummary()
+    {
+        var players = _cabinet.Players;
+        string text;
+        if (players.Count == 0) text = "No player buttons.";
+        else
+        {
+            var sizes = players.Select(p => p.Buttons.Count).Distinct().ToList();
+            text = $"{players.Count} player{(players.Count == 1 ? "" : "s")}, " +
+                   (sizes.Count == 1 ? $"{sizes[0]} buttons each" : string.Join(" / ", players.Select(p => p.Buttons.Count)) + " buttons");
+            bool start = players.All(p => p.Start != null), coin = players.All(p => p.Coin != null);
+            if (start && coin) text += ", with Start and Coin";
+            else if (start) text += ", with Start";
+            else if (coin) text += ", with Coin";
+        }
+        if (_cabinet.SystemButtons.Count > 0)
+            text += ". Menu buttons: " + string.Join(", ", _cabinet.SystemButtons.Select(b => b.Label));
+        text += ".";
+
+        var unknown = _cabinet.All.Where(c => c.Codes.Length == 0).Select(c => c.Label == c.Control ? c.Control : c.Label).ToList();
+
+        if (_settings.Cabinet.Manual)
+            SetStatus(CabinetSummary, "Set up by hand: " + text + (unknown.Count > 0
+                ? $"  LEDBlinky's wiring doesn't know {string.Join(", ", unknown.Take(6))}{(unknown.Count > 6 ? "..." : "")}, so those can be coloured but may not light."
+                : ""), unknown.Count > 0 ? Warn : Good);
+        else if (_wiring.FromWiring)
+            SetStatus(CabinetSummary, "\u2713  From your LEDBlinky wiring: " + text, Good);
+        else
+            SetStatus(CabinetSummary,
+                "LEDBlinkyInputMap.xml wasn't found, so a 2-player, 6-button panel is assumed. Run LEDBlinky's configuration " +
+                "wizard on the cabinet, or set your cabinet up by hand below.", Warn);
+    }
+
+    void CabinetForm_Changed(object sender, RoutedEventArgs e) => ApplyCabinetForm();
+
+    void CabinetSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PlayersValue == null || ButtonsValue == null) return;
+        PlayersValue.Text = ((int)PlayersSlider.Value).ToString();
+        ButtonsValue.Text = ((int)ButtonsSlider.Value).ToString();
+        ApplyCabinetForm();
+    }
+
+    void MenuButtonsBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyCabinetForm();
+
+    void ApplyCabinetForm()
+    {
+        if (_loading || _fillingForm) return;
+        bool manual = ManualCabinetBox.IsChecked == true;
+        if (manual && !_settings.Cabinet.Manual)
+        {
+            // Switching to by-hand starts from what's shown now, so nothing jumps.
+            _settings.Cabinet = CabinetSpec.From(_cabinet);
+        }
+        _settings.Cabinet.Manual = manual;
+        if (manual)
+        {
+            _settings.Cabinet.Players = (int)PlayersSlider.Value;
+            _settings.Cabinet.ButtonsPerPlayer = (int)ButtonsSlider.Value;
+            _settings.Cabinet.StartButtons = StartBox.IsChecked == true;
+            _settings.Cabinet.CoinButtons = CoinBox.IsChecked == true;
+            _settings.Cabinet.MenuButtons = MenuButtonsBox.Text.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+        }
+        _cabinet = manual ? Cabinet.FromSpec(_settings.Cabinet, _wiring.FromWiring ? _wiring : null) : _wiring;
+        _controls.WiringCodes = _cabinet.Codes;
+        CabinetForm.IsEnabled = manual;
+        CabinetForm.Opacity = manual ? 1 : 0.55;
+        if (!manual) FillCabinetForm();
+        RefreshCabinetSummary();
+        foreach (var g in _games) RefreshGame(g);
+        ShowEditor();
     }
 
     void RefreshSetupStatus()
@@ -270,6 +387,11 @@ public partial class MainWindow : Window
         SetStatus(PaletteStatus, _palette.FromFile
             ? $"\u2713  Color-RGB.ini: {_palette.Colours.Count} colours" + (_colorsIni.Count > 0 ? $"   \u00b7   Colors.ini: {_colorsIni.Count} MAME games" : "")
             : "Color-RGB.ini not found, so LEDBlinky's usual colour names are shown.", _palette.FromFile ? Good : Warn);
+
+        SetStatus(WiringStatus, _wiring.FromWiring
+            ? "\u2713  LEDBlinkyInputMap.xml: your wiring, so the app knows which LED each button is"
+            : "LEDBlinkyInputMap.xml not found: standard I-PAC keys will be assumed for new layouts.",
+            _wiring.FromWiring ? Good : Warn);
 
         var rb = RetroBatPath;
         if (rb.Length == 0) SetStatus(RetroBatStatus, "Choose your RetroBat folder, or press Find it.", Muted);
@@ -308,6 +430,15 @@ public partial class MainWindow : Window
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
             brush.Freeze();
             return brush;
+        }
+        var parts = colour.Split(',');
+        if (parts.Length == 3 && parts.All(x => int.TryParse(x.Trim(), out _))) // "r,g,b" written straight into the file
+        {
+            var (r, g, b) = new LedColour("x", int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2])).ToScreen();
+            if (r == 0 && g == 0 && b == 0) return OffBrush;
+            var rgb = new SolidColorBrush(Color.FromRgb(r, g, b));
+            rgb.Freeze();
+            return rgb;
         }
         if (int.TryParse(colour, out var level)) // a plain intensity, for single-colour LEDs
         {
@@ -356,7 +487,7 @@ public partial class MainWindow : Window
     string TargetFor(string sentAs) =>
         MameBox.IsChecked == true && EmulatorNames.IsMameFamily(sentAs) ? "MAME" : sentAs;
 
-    static bool IsMame(string emu) => emu.Equals("MAME", StringComparison.OrdinalIgnoreCase);
+    bool IsMame(string emu) => _controls.IsMame(emu);
 
     void BuildSystems(string? select)
     {
@@ -379,7 +510,13 @@ public partial class MainWindow : Window
         foreach (var emu in _controls.EmulatorNames)
         {
             if (items.Any(i => string.Equals(i.TargetEmu, emu, StringComparison.OrdinalIgnoreCase))) continue;
-            items.Add(new SystemItem { Title = emu, Subtitle = "In LEDBlinky only", System = emu, SentAs = emu, TargetEmu = emu });
+            bool all = emu.Equals(ControlsFile.AllEmulators, StringComparison.OrdinalIgnoreCase);
+            items.Add(new SystemItem
+            {
+                Title = all ? "All other emulators" : emu,
+                Subtitle = all ? "LEDBlinky: OTHER (used when a system has no default)" : "In LEDBlinky only",
+                System = emu, SentAs = emu, TargetEmu = emu
+            });
         }
 
         SystemsList.ItemsSource = items;
@@ -494,6 +631,12 @@ public partial class MainWindow : Window
             source = "Uses the default";
             return new Dictionary<string, string>(def, StringComparer.OrdinalIgnoreCase);
         }
+        var other = _controls.AllEmulatorsDefault();
+        if (!IsMame(target) && other != null && !target.Equals(ControlsFile.AllEmulators, StringComparison.OrdinalIgnoreCase))
+        {
+            source = "Uses the all-emulators default";
+            return _controls.GetColours(ControlsFile.AllEmulators, other);
+        }
         source = "No colours yet";
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
@@ -501,9 +644,9 @@ public partial class MainWindow : Window
     void RefreshGame(GameItem g)
     {
         var colours = Effective(g, out var own, out var source);
-        var preview = Layout.PlayerControls(1).Take(Layout.ButtonsPerPlayer)
-            .Concat(new[] { "P1_START", "P1_COIN" })
-            .Select(c => colours.TryGetValue(c, out var v) ? BrushFor(v) : OffBrush)
+        var first = _cabinet.Players.FirstOrDefault();
+        var preview = (first == null ? Enumerable.Empty<CabControl>() : first.All).Take(8)
+            .Select(c => colours.TryGetValue(c.Control, out var v) ? BrushFor(v) : OffBrush)
             .ToArray();
         g.Update(own, source, preview);
     }
@@ -581,12 +724,11 @@ public partial class MainWindow : Window
             EditorSubtitle.Text = $"Showing {first.DisplayName}. Anything you paint changes all {sel.Count} games.";
         }
 
-        if (!IsMame(target) && _controls.NeedsDefaultLayout(target))
+        if (_controls.NeedsDefaultLayout(target) && !target.Equals(ControlsFile.AllEmulators, StringComparison.OrdinalIgnoreCase))
         {
             WarningText.Text =
-                $"LEDBlinky has no default layout for \"{target}\" yet, so it may not know which LED each button is " +
-                "for these games. Set up the default once in LEDBlinky's Controls Editor (with its input codes), then " +
-                "colour your games here: each new game copies that default.";
+                $"\"{target}\" has no default layout in LEDBlinky yet, so games you haven't painted won't light their " +
+                "buttons. The app can make one now for every button on your cabinet, with starter colours to repaint.";
             WarningBox.Visibility = Visibility.Visible;
         }
 
@@ -597,12 +739,15 @@ public partial class MainWindow : Window
     {
         "Own colours" => "Has its own colours",
         "Uses the default" => "Uses the system default until you paint it",
+        "Uses the all-emulators default" => "Uses LEDBlinky's all-emulators default (OTHER) until you paint it",
         "No colours yet" => "No colours yet: LEDBlinky won't light anything for it until you paint it or set a default",
         _ => source
     };
 
     void ShowButtons(Dictionary<string, string> colours)
     {
+        static int ColumnsFor(int buttons) => buttons <= 4 ? Math.Max(1, buttons) : (buttons + 1) / 2;
+
         CabButtonVm Make(string control, string label, double size)
         {
             bool used = colours.TryGetValue(control, out var colour);
@@ -625,12 +770,20 @@ public partial class MainWindow : Window
             };
         }
 
-        P1Start.ItemsSource = new[] { Make("P1_START", "START", 40), Make("P1_COIN", "COIN", 40) };
-        P2Start.ItemsSource = new[] { Make("P2_START", "START", 40), Make("P2_COIN", "COIN", 40) };
-        P1Buttons.ItemsSource = Enumerable.Range(1, Layout.ButtonsPerPlayer).Select(b => Make($"P1_BUTTON{b}", "B" + b, 58)).ToList();
-        P2Buttons.ItemsSource = Enumerable.Range(1, Layout.ButtonsPerPlayer).Select(b => Make($"P2_BUTTON{b}", "B" + b, 58)).ToList();
+        var players = _cabinet.Players.Select(p => new PlayerVm
+        {
+            Title = "PLAYER " + p.Number,
+            StartCoin = new[] { p.Start, p.Coin }.OfType<CabControl>().Select(c => Make(c.Control, c.Label, 40)).ToList(),
+            Buttons = p.Buttons.Select(b => Make(b.Control, b.Label, 58)).ToList(),
+            Columns = ColumnsFor(p.Buttons.Count),
+        }).ToList();
+        PlayersPanel.Tag = players.Count <= 1 ? 1 : 2;
+        PlayersPanel.ItemsSource = players;
 
-        var standard = new HashSet<string>(Layout.Standard, StringComparer.OrdinalIgnoreCase);
+        MenuButtons.ItemsSource = _cabinet.SystemButtons.Select(b => Make(b.Control, b.Label.ToUpperInvariant(), 40)).ToList();
+        MenuStrip.Visibility = _cabinet.SystemButtons.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var standard = new HashSet<string>(_cabinet.All.Select(c => c.Control), StringComparer.OrdinalIgnoreCase);
         var extras = colours.Keys.Where(k => !standard.Contains(k)).OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
             .Select(k => Make(k, k, 40)).ToList();
         ExtraButtons.ItemsSource = extras;
@@ -701,28 +854,31 @@ public partial class MainWindow : Window
         ApplyToSelected(_ =>
         {
             var d = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-            for (int p = 1; p <= 2; p++)
-                for (int b = 1; b <= Layout.ButtonsPerPlayer; b++) d[$"P{p}_BUTTON{b}"] = colour;
+            foreach (var b in _cabinet.Players.SelectMany(p => p.Buttons)) d[b.Control] = colour;
             return d;
         });
-        Footer("All 12 buttons set to " + colour);
+        Footer($"All {_cabinet.ButtonCount} player buttons set to {colour}");
     }
 
     void MirrorP1_Click(object sender, RoutedEventArgs e)
     {
+        var others = _cabinet.Players.Where(p => p.Number != 1).ToList();
+        if (others.Count == 0) { Footer("Your cabinet has only one player."); return; }
         ApplyToSelected(current =>
         {
             var d = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-            foreach (var p2 in current.Keys.Where(k => k.StartsWith("P2_", StringComparison.OrdinalIgnoreCase)))
-            {
-                var p1 = Layout.MirrorName(p2, 1)!;
-                if (!current.ContainsKey(p1)) d[p2] = null;
-            }
-            foreach (var (k, v) in current.Where(kv => kv.Key.StartsWith("P1_", StringComparison.OrdinalIgnoreCase)))
-                d[Layout.MirrorName(k, 2)!] = v;
+            var p1 = _cabinet.Players.FirstOrDefault(p => p.Number == 1);
+            if (p1 == null) return d;
+            foreach (var other in others)
+                foreach (var c in other.All)
+                {
+                    var source = ControlNames.ForPlayer(c.Control, 1);
+                    if (source == null) continue;
+                    d[c.Control] = current.TryGetValue(source, out var v) ? v : null;
+                }
             return d;
         });
-        Footer("Player 2 now matches Player 1");
+        Footer("The other players now match Player 1");
     }
 
     void CopyLayout_Click(object sender, RoutedEventArgs e)
@@ -760,6 +916,87 @@ public partial class MainWindow : Window
         foreach (var g in games) _controls.RemoveGroup(_system.TargetEmu, g.Rom);
         AfterChange(false);
         Footer($"{games.Count} game(s) back on the default");
+    }
+
+    // ------------------------------------------------------------------ default layouts
+
+    /// <summary>Starter colours for a new default: a different colour per button column, white Start and Coin.</summary>
+    Dictionary<string, string> StarterColours()
+    {
+        string Pick(params string[] wanted) =>
+            wanted.Select(w => _palette.Find(w)?.Name).FirstOrDefault(n => n != null)
+            ?? _palette.Colours.FirstOrDefault(c => !c.IsOff)?.Name ?? "White";
+
+        var cycle = new[] { Pick("Red"), Pick("Yellow"), Pick("Green"), Pick("Blue"), Pick("Purple", "Magenta"), Pick("Orange"),
+                            Pick("Cyan"), Pick("White") };
+        var white = Pick("White");
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in _cabinet.Players)
+        {
+            for (int i = 0; i < p.Buttons.Count; i++) result[p.Buttons[i].Control] = cycle[i % cycle.Length];
+            if (p.Start != null) result[p.Start.Control] = white;
+            if (p.Coin != null) result[p.Coin.Control] = white;
+        }
+        foreach (var b in _cabinet.SystemButtons) result[b.Control] = white;
+        return result;
+    }
+
+    /// <summary>Makes a default layout for one emulator. Returns a line for the footer, or null if it already had one.</summary>
+    string? CreateDefaultFor(string target)
+    {
+        if (_controls.DefaultGroupName(target) != null) return null;
+        var colours = StarterColours();
+        var missing = _controls.ControlsWithoutCodes(target, colours.Keys);
+        _controls.CreateDefaultLayout(target, colours);
+        ForgetGroups();
+        _dirty = true;
+        return missing.Count == 0
+            ? $"Made a default layout for {target}."
+            : $"Made a default layout for {target}. LEDBlinky's wiring doesn't know {string.Join(", ", missing)}, so those may not light.";
+    }
+
+    void CreateDefault_Click(object sender, RoutedEventArgs e)
+    {
+        if (_system == null || _controlsError != null) return;
+        var msg = CreateDefaultFor(_system.TargetEmu);
+        LoadGames();
+        UpdateSaveState();
+        var def = GamesList.Items.OfType<GameItem>().FirstOrDefault(g => g.IsDefault);
+        if (def != null) GamesList.SelectedItem = def;
+        Footer((msg ?? "It already has a default.") + " Repaint it, then Save to LEDBlinky.");
+    }
+
+    void CreateAllDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controlsError != null) return;
+        var targets = (SystemsList.ItemsSource as IEnumerable<SystemItem> ?? Enumerable.Empty<SystemItem>())
+            .Where(i => i.Folder != null)
+            .Select(i => i.TargetEmu)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(t => _controls.NeedsDefaultLayout(t))
+            .ToList();
+        if (targets.Count == 0)
+        {
+            SetStatus(DefaultsStatus, "\u2713  Every system already has a default layout (MAME doesn't need one).", Good);
+            return;
+        }
+        if (MessageBox.Show(
+                $"Make default layouts for {targets.Count} system(s)?\n\n{string.Join(", ", targets)}\n\n" +
+                $"Each gets all {_cabinet.All.Count()} buttons of your cabinet with starter colours. Nothing is saved until you press Save to LEDBlinky.",
+                AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        var problems = new List<string>();
+        foreach (var t in targets)
+        {
+            var msg = CreateDefaultFor(t);
+            if (msg != null && msg.Contains("may not light")) problems.Add(t);
+        }
+        LoadGames();
+        UpdateSaveState();
+        SetStatus(DefaultsStatus,
+            $"\u2713  Made {targets.Count} default layout(s). Repaint them on the Games tab, then Save to LEDBlinky." +
+            (problems.Count > 0 ? " Some buttons aren't in LEDBlinky's wiring, so they may not light." : ""),
+            problems.Count > 0 ? Warn : Good);
     }
 
     // ------------------------------------------------------------------ saving

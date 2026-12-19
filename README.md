@@ -8,7 +8,7 @@ A Windows app for choosing the arcade button colours of **every game an emulator
 BatLedColours  ->  LEDBlinkyControls.xml  <-  LEDBlinky reads it  <-  BatLedBlinky: "sf2" "MAME"
 ```
 
-**Status: first beta.** Built for the author's cabinet: RetroBat, LEDBlinky and an I-PAC Ultimate I/O with 6 buttons, Start and Coin per player.
+**Status: first beta.** Tested with RetroBat, LEDBlinky and an I-PAC Ultimate I/O. Any number of players (up to 4), buttons per player (up to 12) and menu buttons.
 
 ## Get the app
 
@@ -19,12 +19,14 @@ BatLedColours  ->  LEDBlinkyControls.xml  <-  LEDBlinky reads it  <-  BatLedBlin
 ## Use it
 
 1. **Setup:** pick your LEDBlinky folder and your RetroBat folder (or press *Find it*). If BatLedBlinky is installed the app borrows its folders on first run.
+   - **Your cabinet** is read from LEDBlinky's wiring file, `LEDBlinkyInputMap.xml` (written by LEDBlinky's configuration wizard): players, buttons, Start, Coin and menu buttons. If you don't have that file, or want it drawn differently, tick *Set my cabinet up by hand* and choose the players, buttons per player, Start/Coin and the names of your menu buttons.
+   - **Create missing default layouts** gives every system that hasn't got one a default with all your buttons and starter colours, so you never need LEDBlinky's Controls Editor.
 2. **Games:** pick a system on the left. Its games come from your RetroBat roms folder, with names from `gamelist.xml`.
 3. Pick a game, several games (Ctrl or Shift click, or *Select all*), or **Default for all games**.
-4. Pick a colour, then click buttons on the control panel picture to paint them. Right-click a button to mark it as not used in that game.
+4. Pick a colour, then click buttons on the picture of your control panel to paint them: menu buttons in a strip along the top, then one area per player. Right-click a button to mark it as not used in that game.
 5. Press **Save to LEDBlinky**.
 
-Shortcuts: *Paint all 12 buttons*, *Copy Player 1 to Player 2*, *Copy layout* / *Paste layout* between games, and *Go back to the default*.
+Shortcuts: *Paint all player buttons*, *Copy Player 1 to the other players*, *Copy layout* / *Paste layout* between games, and *Go back to the default*.
 
 The **Colours** tab lists the colours in LEDBlinky's `Color-RGB.ini` and lets you add your own (0 to 48 for each of red, green and blue).
 
@@ -32,7 +34,9 @@ The **Colours** tab lists the colours in LEDBlinky's `Color-RGB.ini` and lets yo
 
 - Everything is saved to `LEDBlinkyControls.xml` in your LEDBlinky folder: the same file LEDBlinky's own **Controls Editor** uses. Each game gets a control group under the emulator name BatLedBlinky sends for its system.
 - A game without its own colours uses its system's **default** layout. MAME games also fall back to LEDBlinky's `Colors.ini` (original cabinet colours), which the app shows but never changes.
-- A new game's colours start as a copy of the system default, so the **input codes** that tell LEDBlinky which LED is which come along. For systems other than MAME, set up the default once in LEDBlinky's Controls Editor; the app warns you when a system has none.
+- Every button carries **input codes**, which tell LEDBlinky which LED it is. The app takes them from your own wiring file, then LEDBlinky's MAME defaults, then the standard I-PAC keys, and never copies them from another emulator. A new game's colours start as a copy of its system's default, codes and all. MAME needs none: LEDBlinky reads MAME's own settings.
+- A game with no colours of its own uses its system's default, then LEDBlinky's all-emulators default (the `OTHER` entry, shown as *All other emulators*).
+- Start and Coin are saved as `START1` and `COIN1` (and so on), the names LEDBlinky uses.
 - MAME-family systems (`fbneo`, `neogeo`, `cps1/2/3` and so on) are saved under **MAME**, because LEDBlinky treats any emulator whose name contains "MAME" as MAME. You can turn this off on the Setup tab.
 - Only colours are changed. Input codes, spoken names, front-end settings and everything else in the file stay as they were.
 

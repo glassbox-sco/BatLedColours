@@ -62,10 +62,12 @@ public static class Program
         try
         {
             Controls();
+            Defaults(root);
             Saving(root);
             Palette(root);
             Scanner(root);
             Names(root);
+            RealFiles(root);
         }
         catch (Exception ex)
         {
@@ -96,10 +98,10 @@ public static class Program
         Check(!own && eff["P1_BUTTON1"] == "Yellow", "a game with no group falls back to the default");
 
         var all = f.AllGroups("snes");
-        Check(all.Count == 1 && all["default"]["P1_START"] == "White", "reads all groups at once");
+        Check(all.Count == 1 && all["default"]["START1"] == "White", "reads all groups at once, P1_START read as START1");
 
         var ini = ColorsIni.Parse("; colours\r\n[sf2]\r\nP1_BUTTON1=Red\r\nP1_BUTTON2 = Blue\r\n[1942]\r\nP1_START=White\r\n");
-        Check(ini.Count == 2 && ini.For("SF2")!["P1_BUTTON2"] == "Blue" && ini.For("nope") == null, "reads Colors.ini");
+        Check(ini.Count == 2 && ini.For("SF2")!["P1_BUTTON2"] == "Blue" && ini.For("nope") == null && ini.For("1942")!["START1"] == "White", "reads Colors.ini");
 
         Console.WriteLine("Changing colours");
         f.SetColours("MAME", "sf2", new Dictionary<string, string?> { ["P1_BUTTON1"] = "Green", ["P1_BUTTON2"] = null });
@@ -110,31 +112,32 @@ public static class Program
         f.SetColours("snes", "smw", new Dictionary<string, string?>
         {
             ["P1_BUTTON1"] = "Blue",
-            ["P2_START"] = "Orange",
+            ["START2"] = "Orange",
         }, voice: "Super Mario World");
         Check(f.HasGroup("snes", "smw"), "creates a group for a new game");
         var smw = f.GetColours("snes", "smw");
         Check(smw["P1_BUTTON1"] == "Blue" && smw["P1_BUTTON2"] == "Red", "new game starts as a copy of the default");
-        Check(smw["P2_START"] == "Orange", "adds a control the default didn't have");
+        Check(smw["START2"] == "Orange", "adds a control the default didn't have");
+        Check(smw["START1"] == "White", "keeps the default's start button");
         var x = XDocument.Parse(f.ToXml());
         var smwEl = x.Root!.Elements("emulator").Single(e => (string?)e.Attribute("emuname") == "snes")
             .Elements("controlGroup").Single(g => (string?)g.Attribute("groupName") == "smw");
         Check((string?)smwEl.Attribute("voice") == "Super Mario World", "sets the spoken name");
         var b1 = smwEl.Descendants("control").Single(c => (string?)c.Attribute("name") == "P1_BUTTON1");
         Check((string?)b1.Attribute("inputCodes") == "JOYCODE_1_BUTTON1", "keeps the default's input codes");
-        var p2start = smwEl.Descendants("control").Single(c => (string?)c.Attribute("name") == "P2_START");
+        var p2start = smwEl.Descendants("control").Single(c => (string?)c.Attribute("name") == "START2");
         Check((string?)p2start.Parent!.Attribute("number") == "2", "puts a P2 control under player 2");
         Check(f.GetColours("snes", "DEFAULT")["P1_BUTTON1"] == "Yellow", "the default itself is untouched");
 
         f.SetColours("MAME", "dkong", new Dictionary<string, string?> { ["P1_BUTTON3"] = "Red" });
         var dkong = f.GetColours("MAME", "dkong");
         Check(dkong["P1_BUTTON3"] == "Red" && dkong.Count == 1, "new MAME game without a default starts empty, not as a copy of another game");
-        Check(f.ToXml().Contains("name=\"P1_BUTTON3\" voice=\"\" color=\"Red\" inputCodes=\"KEYCODE_SPACE\""), "borrows input codes from the emulator's control defaults");
+        Check(f.ToXml().Contains("name=\"P1_BUTTON3\" voice=\"\" color=\"Red\" inputCodes=\"\""), "MAME controls get no input codes (LEDBlinky reads MAME's own)");
         Check(!f.NeedsDefaultLayout("MAME") && !f.NeedsDefaultLayout("snes") && f.NeedsDefaultLayout("n64"), "knows which emulators need a default layout");
 
         f.SetColours("n64", "mario64", new Dictionary<string, string?> { ["P1_BUTTON1"] = "Cyan" });
         Check(f.EmulatorNames.Contains("n64"), "adds an emulator that wasn't in the file");
-        Check(f.ToXml().Contains("name=\"P1_BUTTON1\" voice=\"\" color=\"Cyan\" inputCodes=\"\""), "never borrows input codes from another emulator");
+        Check(!f.ToXml().Contains("color=\"Cyan\" inputCodes=\"JOYCODE_1_BUTTON1\""), "never borrows input codes from another emulator's games");
         Check(f.EmulatorNames.ToList().IndexOf("n64") == 2, "new emulator goes after the others, before front ends");
 
         Check(f.RemoveGroup("snes", "smw") && !f.HasGroup("snes", "smw"), "removing a game's colours");
@@ -150,7 +153,118 @@ public static class Program
 
         var empty = ControlsFile.NewEmpty();
         empty.SetColours("MAME", "pacman", new Dictionary<string, string?> { ["P1_START"] = "White" });
-        Check(ControlsFile.Parse(empty.ToXml()).GetColours("MAME", "pacman")["P1_START"] == "White", "works from an empty file");
+        Check(ControlsFile.Parse(empty.ToXml()).GetColours("MAME", "pacman")["START1"] == "White", "works from an empty file, saving START1");
+        Check(empty.ToXml().Contains("<player number=\"1\">"), "START1 goes under player 1");
+    }
+
+    static void Defaults(string root)
+    {
+        Console.WriteLine("Making a default layout without the Controls Editor");
+        Check(ControlNames.FromLabel("P1B1") is { Kind: ControlKind.Button, Player: 1, Index: 1 }, "reads button labels");
+        Check(ControlNames.Canonical("P1_START") == "START1" && ControlNames.Canonical("P2COIN") == "COIN2", "start and coin become START1 and COIN2");
+        Check(ControlNames.Canonical("UI_END") == "UI_END" && ControlNames.FromLabel("TRACKBALL") == null, "leaves other names alone");
+
+        var map = Path.Combine(root, "LEDBlinkyInputMap.xml");
+        File.WriteAllText(map, @"<?xml version=""1.0""?>
+<dat><ledController type=""6"" id=""1"" name=""iPACUltimateIO"">
+  <port number=""1"" label=""P1B1"" type=""R"" inputCodes=""KEYCODE_LCONTROL""/>
+  <port number=""2"" label=""P1B1"" type=""G"" inputCodes=""KEYCODE_LCONTROL""/>
+  <port number=""3"" label=""P1B2"" type=""R"" inputCodes=""KEYCODE_LALT""/>
+  <port number=""4"" label=""P2B5"" type=""R"" inputCodes=""KEYCODE_I""/>
+  <port number=""5"" label=""P2B6"" type=""R"" inputCodes=""KEYCODE_K""/>
+  <port number=""6"" label=""P2START"" type=""R"" inputCodes=""KEYCODE_2""/>
+  <port number=""7"" label=""P3B1"" type=""R"" inputCodes=""""/>
+  <port number=""8"" label=""EXIT"" type=""R"" inputCodes=""KEYCODE_ESC""/>
+  <port number=""9"" label=""TRACKBALL"" type=""R"" inputCodes=""TRACKBALL""/>
+  <port number=""10"" label="""" type="""" inputCodes=""""/>
+</ledController></dat>");
+        var f = ControlsFile.Parse(Sample);
+        var cab = Cabinet.Load(map, f);
+        Check(cab.FromWiring && cab.Players.Select(p => p.Number).SequenceEqual(new[] { 1, 2 }), "reads players from the input map, skipping unwired ones");
+        Check(cab.Players[0].Buttons.Count == 2 && cab.Players[1].Buttons.Select(b => b.Control).SequenceEqual(new[] { "P2_BUTTON5", "P2_BUTTON6" }), "reads each player's buttons");
+        Check(cab.Players[1].Start?.Control == "START2" && cab.Players[0].Start == null, "reads start buttons");
+        Check(cab.SystemButtons.Count == 1 && cab.SystemButtons[0].Label == "Exit" && cab.SystemButtons[0].Codes == "KEYCODE_ESC", "menu buttons, not the trackball");
+        Check(Cabinet.Load(Path.Combine(root, "nope.xml")).Players.Count == 2 && !Cabinet.Load(null).FromWiring, "no input map: 2 players with 6 buttons");
+
+        var spec = new CabinetSpec { Manual = true, Players = 4, ButtonsPerPlayer = 8, MenuButtons = { "Exit", "Pause", " " } };
+        var manual = Cabinet.FromSpec(spec, cab);
+        Check(manual.Players.Count == 4 && manual.Players.All(p => p.Buttons.Count == 8 && p.Start != null && p.Coin != null), "a 4-player, 8-button cabinet by hand");
+        Check(manual.Codes["P2_BUTTON5"] == "KEYCODE_I" && manual.Codes["P1_BUTTON3"] == "KEYCODE_SPACE", "by hand still uses the wiring, then standard keys");
+        Check(!manual.Codes.ContainsKey("P3_BUTTON1"), "no made-up codes for player 3");
+        Check(manual.SystemButtons.Select(b => b.Label).SequenceEqual(new[] { "Exit", "Pause" }) && manual.SystemButtons[0].Codes == "KEYCODE_ESC", "menu buttons by name, matched to the wiring");
+        var back = CabinetSpec.From(cab);
+        Check(back.Players == 2 && back.ButtonsPerPlayer == 2 && back.MenuButtons.SequenceEqual(new[] { "Exit" }), "the Setup form starts from the wiring");
+
+        var standard = Cabinet.Assumed().All.Select(c => c.Control).ToList();
+        Check(f.ControlsWithoutCodes("nes", standard).SequenceEqual(new[] { "P2_BUTTON5", "P2_BUTTON6" }),
+            "without the wiring, only P2 buttons 5 and 6 are unknown");
+        f.WiringCodes = cab.Codes;
+        Check(f.ControlsWithoutCodes("nes", standard).Count == 0, "with the wiring, every button is known");
+
+        var colours = standard.ToDictionary(c => c, c => "White");
+        var sources = f.CreateDefaultLayout("nes", colours);
+        Check(f.DefaultGroupName("nes") == "DEFAULT" && !f.NeedsDefaultLayout("nes"), "creates the default");
+        Check(sources["P1_BUTTON1"] == "your wiring" && sources["P1_BUTTON3"] == "LEDBlinky's MAME defaults" && sources["START1"] == "standard I-PAC keys", "says where codes came from");
+        var x = XDocument.Parse(f.ToXml()).Root!.Elements("emulator").Single(e => (string?)e.Attribute("emuname") == "nes");
+        string Code(string c) => (string)x.Descendants("control").Single(e => (string?)e.Attribute("name") == c).Attribute("inputCodes")!;
+        Check(Code("P1_BUTTON1") == "KEYCODE_LCONTROL" && Code("P2_BUTTON6") == "KEYCODE_K", "uses the wiring's codes");
+        Check(Code("P1_BUTTON3") == "KEYCODE_SPACE", "falls back to LEDBlinky's MAME defaults");
+        Check(Code("START1") == "KEYCODE_1", "falls back to the standard I-PAC keys");
+        Check(x.Descendants("player").Select(p => (string?)p.Attribute("number")).SequenceEqual(new[] { "1", "2" }), "players 1 and 2 in order");
+        Check(f.GetEffectiveColours("nes", "smb", out var own)["COIN2"] == "White" && !own, "games then use the new default");
+
+        f.SetColours("nes", "smb", new Dictionary<string, string?> { ["P1_BUTTON1"] = "Red" });
+        Check(XDocument.Parse(f.ToXml()).Descendants("controlGroup").Single(g => (string?)g.Attribute("groupName") == "smb")
+            .Descendants("control").Count() == 16, "a game copies the whole default, codes and all");
+
+        bool threw = false;
+        try { f.CreateDefaultLayout("snes", colours); } catch (InvalidOperationException) { threw = true; }
+        Check(threw, "won't make a second default");
+
+        var mame = ControlsFile.NewEmpty();
+        mame.CreateDefaultLayout("MAME", new Dictionary<string, string> { ["P1_BUTTON1"] = "Red" });
+        Check(mame.ToXml().Contains("inputCodes=\"\""), "a MAME default needs no codes");
+    }
+
+    /// <summary>
+    /// Optional: set BATLED_REAL_FILES to a folder holding a real LEDBlinkyControls.xml and LEDBlinkyInputMap.xml
+    /// to check them too. Nobody's own files are kept in the repository.
+    /// </summary>
+    static void RealFiles(string root)
+    {
+        var dir = Environment.GetEnvironmentVariable("BATLED_REAL_FILES");
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
+        Console.WriteLine("Real files in " + dir);
+
+        var src = Path.Combine(dir, ControlsFile.FileName);
+        var f = ControlsFile.Load(src);
+        var cab = Cabinet.Load(Path.Combine(dir, Cabinet.FileName), f);
+        f.WiringCodes = cab.Codes;
+        Console.WriteLine($"        cabinet: {string.Join(", ", cab.Players.Select(p => $"P{p.Number} {p.Buttons.Count} buttons" + (p.Start != null ? " +start" : "") + (p.Coin != null ? " +coin" : "")))}");
+        Console.WriteLine($"        menu buttons: {string.Join(", ", cab.SystemButtons.Select(b => $"{b.Label}={b.Control} ({b.Codes})"))}");
+        Console.WriteLine($"        emulators: {string.Join(", ", f.EmulatorNames)}");
+        Check(cab.FromWiring && cab.Players.Count > 0, "reads the real input map");
+
+        var all = cab.All.Select(c => c.Control).ToList();
+        Check(f.ControlsWithoutCodes("snes", all).Count == 0, "every real button has input codes for a new system");
+
+        var before = File.ReadAllText(src);
+        var sources = f.CreateDefaultLayout("snes", all.ToDictionary(c => c, c => "White"));
+        Console.WriteLine("        code sources: " + string.Join(", ", sources.GroupBy(kv => kv.Value).Select(g => $"{g.Key}: {g.Count()}")));
+        f.SetColours("snes", "smw", new Dictionary<string, string?> { ["P1_BUTTON1"] = "Red" }, "Super Mario World");
+        f.SetColours("teknoparrot", "vf2", new Dictionary<string, string?> { ["P1_BUTTON1"] = "Green", ["COIN1"] = null });
+        var copy = Path.Combine(root, "real-" + ControlsFile.FileName);
+        File.WriteAllText(copy, before);
+        f.Save(copy, Path.Combine(root, "real-backups"));
+        var again = ControlsFile.Load(copy);
+        Check(again.GetColours("snes", "DEFAULT").Count == all.Count, "real file: new default saved");
+        Check(again.GetColours("teknoparrot", "vf2")["P1_BUTTON1"] == "Green" && !again.GetColours("teknoparrot", "vf2").ContainsKey("COIN1"), "real file: existing game changed");
+        Check(again.GetColours("MAME", "tron")["COIN1"] == "Red" && again.GetColours("OTHER", "DEFAULT").ContainsKey("CONTROL_JOY8WAY"), "real file: everything else intact");
+        var text = File.ReadAllText(copy);
+        Check(text.Contains("<baseInputCodes>") && text.Contains("fename=\"CoinOPS\""), "real file: front ends and codes intact");
+        var diff = text.Split('\n').Length - before.Split('\n').Length;
+        Console.WriteLine($"        file grew by {diff} lines");
+        File.WriteAllText(Path.Combine(root, "..", "batledcolours-real-result.xml"), text);
     }
 
     static void Saving(string root)
@@ -235,7 +349,7 @@ public static class Program
         Check(n.Source == cfg, "reads BatLedBlinky's config when installed");
         Check(n.For("snes") == "SNES" && n.For("nes") == "OTHER", "follows its mapping and fallback");
 
-        Check(Layout.Standard.Count == 16 && Layout.Standard[6] == "P1_START", "16 standard controls");
-        Check(Layout.MirrorName("P1_BUTTON4", 2) == "P2_BUTTON4" && Layout.MirrorName("SELECT", 2) == null, "mirrors names between players");
+        Check(Cabinet.Assumed().All.Count() == 16, "the assumed panel has 16 controls");
+        Check(ControlNames.ForPlayer("P1_BUTTON4", 2) == "P2_BUTTON4" && ControlNames.ForPlayer("COIN1", 3) == "COIN3" && ControlNames.ForPlayer("UI_END", 2) == null, "copies names between players");
     }
 }

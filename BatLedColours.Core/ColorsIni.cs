@@ -38,7 +38,7 @@ public sealed class ColorsIni
             if (current == null || eq <= 0) continue;
             var key = line[..eq].Trim();
             var value = line[(eq + 1)..].Trim();
-            if (key.Length > 0) current.TryAdd(key, value);
+            if (key.Length > 0) current.TryAdd(ControlNames.Canonical(key), value);
         }
         return ini;
     }

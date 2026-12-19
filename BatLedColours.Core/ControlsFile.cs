@@ -33,10 +33,15 @@ public sealed class ControlsFile
     public const string FileName = "LEDBlinkyControls.xml";
     public const string NewDefaultGroupName = "DEFAULT";
 
-    static readonly Regex PlayerPrefix = new(@"^P(\d+)_", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    /// <summary>LEDBlinky's emulator whose default layout applies to every emulator without its own.</summary>
+    public const string AllEmulators = "OTHER";
 
     readonly XDocument _doc;
     readonly bool _hadBom;
+
+    /// <summary>Input codes from the user's LEDBlinkyInputMap.xml (their real wiring), if the app found it.</summary>
+    public IReadOnlyDictionary<string, string> WiringCodes { get; set; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     ControlsFile(XDocument doc, bool hadBom)
     {
@@ -68,6 +73,19 @@ public sealed class ControlsFile
 
     static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Same control, allowing for the two spellings of Start and Coin (START1 and P1_START).</summary>
+    static bool SameControl(string a, string b) => Same(ControlNames.Canonical(a.Trim()), ControlNames.Canonical(b.Trim()));
+
+    /// <summary>MAME itself, or an emulator LEDBlinky has been told to treat as MAME.</summary>
+    static bool IsMameEmulator(XElement emulator) =>
+        IsMameName(Attr(emulator, "emuname")) || Attr(emulator, "emulatorIsMAME") == "1";
+
+    public bool IsMame(string emu)
+    {
+        var e = FindEmulator(emu);
+        return e != null ? IsMameEmulator(e) : IsMameName(emu);
+    }
+
     IEnumerable<XElement> EmulatorElements => Root.Elements("emulator");
 
     XElement? FindEmulator(string emu) => EmulatorElements.FirstOrDefault(e => Same(Attr(e, "emuname"), emu));
@@ -92,8 +110,7 @@ public sealed class ControlsFile
     /// True when new games for this emulator can't get input codes from anywhere, so LEDBlinky won't know which
     /// LED each button is until the emulator has a default layout in the Controls Editor. Never true for MAME.
     /// </summary>
-    public bool NeedsDefaultLayout(string emu) =>
-        !emu.Trim().Equals("MAME", StringComparison.OrdinalIgnoreCase) && DefaultGroupName(emu) == null;
+    public bool NeedsDefaultLayout(string emu) => !IsMame(emu) && DefaultGroupName(emu) == null;
 
     public bool HasGroup(string emu, string group)
     {
@@ -119,7 +136,7 @@ public sealed class ControlsFile
         if (g == null) return result;
         foreach (var c in g.Descendants("control"))
         {
-            var name = Attr(c, "name");
+            var name = ControlNames.Canonical(Attr(c, "name"));
             if (name.Length == 0 || result.ContainsKey(name)) continue;
             result[name] = Attr(c, "color");
         }
@@ -139,7 +156,7 @@ public sealed class ControlsFile
             var colours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in g.Descendants("control"))
             {
-                var cn = Attr(c, "name");
+                var cn = ControlNames.Canonical(Attr(c, "name"));
                 if (cn.Length > 0) colours.TryAdd(cn, Attr(c, "color"));
             }
             result[name] = colours;
@@ -149,14 +166,46 @@ public sealed class ControlsFile
 
     /// <summary>
     /// The colours LEDBlinky will use for a game: the game's own group if it has one, otherwise the emulator's
-    /// default group. <paramref name="isOwn"/> says which.
+    /// default group, otherwise (not for MAME) the all-emulators default under OTHER. <paramref name="isOwn"/> says
+    /// whether the game has its own.
     /// </summary>
     public Dictionary<string, string> GetEffectiveColours(string emu, string game, out bool isOwn)
     {
         isOwn = HasGroup(emu, game);
         if (isOwn) return GetColours(emu, game);
         var def = DefaultGroupName(emu);
-        return def == null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : GetColours(emu, def);
+        if (def != null) return GetColours(emu, def);
+        var other = AllEmulatorsDefault();
+        return other != null && !IsMame(emu)
+            ? GetColours(AllEmulators, other)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The default group of OTHER, which LEDBlinky uses for any emulator without its own default.</summary>
+    public string? AllEmulatorsDefault() => DefaultGroupName(AllEmulators);
+
+    /// <summary>
+    /// The name the file already gives a non-player control with this keyboard code: first in the user's own games
+    /// (UI_END for KEYCODE_ESC, say), then in LEDBlinky's MAME control defaults. Null if none.
+    /// </summary>
+    public string? NameForCode(string keyCode)
+    {
+        bool NotPlayer(string n) => ControlNames.FromLabel(n) == null && !n.StartsWith("CONTROL_", StringComparison.OrdinalIgnoreCase);
+        bool Starts(XElement c) => Same(InputCodes.FirstKey(Attr(c, "inputCodes")) ?? "", keyCode);
+
+        var inGames = EmulatorElements.SelectMany(e => e.Descendants("control"))
+            .Where(c => NotPlayer(Attr(c, "name")) && Starts(c))
+            .GroupBy(c => Attr(c, "name"), StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.Key)
+            .FirstOrDefault();
+        if (inGames != null) return inGames;
+
+        return Root.Elements("controlDefaults").Where(d => IsMameName(Attr(d, "groupName")))
+            .SelectMany(d => d.Elements("control"))
+            .Where(c => Attr(c, "name").StartsWith("UI_", StringComparison.OrdinalIgnoreCase) && Starts(c))
+            .Select(c => Attr(c, "name"))
+            .FirstOrDefault();
     }
 
     // ------------------------------------------------------------------ changing
@@ -173,15 +222,21 @@ public sealed class ControlsFile
 
         var emulator = FindEmulator(emu) ?? AddEmulator(emu.Trim());
         var g = FindGroup(emulator, group) ?? AddGroup(emulator, group.Trim(), voice);
+        var touched = new HashSet<XElement>();
 
-        foreach (var (control, colour) in colours)
+        foreach (var (rawControl, colour) in colours)
         {
-            if (string.IsNullOrWhiteSpace(control)) continue;
-            var existing = g.Descendants("control").Where(c => Same(Attr(c, "name"), control)).ToList();
+            if (string.IsNullOrWhiteSpace(rawControl)) continue;
+            var control = ControlNames.Canonical(rawControl.Trim());
+            var existing = g.Descendants("control").Where(c => SameControl(Attr(c, "name"), control)).ToList();
 
             if (colour == null)
             {
-                foreach (var c in existing) RemoveWithIndent(c);
+                foreach (var c in existing)
+                {
+                    if (c.Parent != null) touched.Add(c.Parent);
+                    RemoveWithIndent(c);
+                }
                 continue;
             }
 
@@ -200,7 +255,8 @@ public sealed class ControlsFile
             AppendIndented(player, el);
         }
 
-        RemoveEmptyPlayers(g);
+        // Tidy away only the player sections this change emptied; LEDBlinky's own empty ones stay.
+        foreach (var p in touched.Where(p => p.Parent != null && !p.Elements().Any())) RemoveWithIndent(p);
     }
 
     /// <summary>Removes a game's own colours, so LEDBlinky goes back to the emulator default for it.</summary>
@@ -215,7 +271,13 @@ public sealed class ControlsFile
 
     XElement AddEmulator(string emu)
     {
-        var el = new XElement("emulator", new XAttribute("emuname", emu), new XAttribute("emuDesc", ""));
+        // The same attributes LEDBlinky's Controls Editor writes for a new emulator.
+        var el = new XElement("emulator",
+            new XAttribute("romDefaultNameVoice", "0"),
+            new XAttribute("ignoreGameQuitCommand", "0"),
+            new XAttribute("emulatorIsMAME", IsMameName(emu) ? "1" : "0"),
+            new XAttribute("emuname", emu),
+            new XAttribute("emuDesc", ""));
         var after = EmulatorElements.LastOrDefault() ?? Root.Element("meta");
         if (after != null)
         {
@@ -247,7 +309,21 @@ public sealed class ControlsFile
                 new XAttribute("groupName", group),
                 new XAttribute("voice", voice ?? ""),
                 new XAttribute("numPlayers", "2"),
-                new XAttribute("alternating", "0"));
+                new XAttribute("alternating", "0"),
+                new XAttribute("jukebox", "0"));
+
+            // A new default borrows the lighting settings (active and inactive brightness) of the all-emulators
+            // default, as LEDBlinky's own defaults carry them.
+            if (IsDefaultName(group))
+            {
+                var other = FindEmulator(AllEmulators);
+                var od = other == null ? null : other.Elements("controlGroup").FirstOrDefault(x => IsDefaultName(Attr(x, "groupName")));
+                foreach (var name in new[] { "defaultActive", "defaultInactive" })
+                {
+                    var v = od == null ? null : (string?)od.Attribute(name);
+                    if (v != null) g.SetAttributeValue(name, v);
+                }
+            }
         }
 
         AppendIndented(emulator, g);
@@ -256,8 +332,7 @@ public sealed class ControlsFile
 
     XElement PlayerFor(XElement group, string control)
     {
-        var m = PlayerPrefix.Match(control);
-        var number = m.Success ? m.Groups[1].Value : "0";
+        var number = (ControlNames.PlayerOf(control) ?? 0).ToString();
         var player = group.Elements("player").FirstOrDefault(p => Attr(p, "number") == number);
         if (player != null) return player;
 
@@ -284,26 +359,76 @@ public sealed class ControlsFile
     }
 
     /// <summary>
-    /// A new control needs input codes or LEDBlinky won't know which LED it is. Borrow them from the same control
-    /// elsewhere in this emulator, then from LEDBlinky's control defaults. Never from another emulator: its buttons
-    /// may be wired differently. MAME doesn't need them (LEDBlinky reads MAME's own settings).
+    /// A new control needs input codes or LEDBlinky won't know which LED it is. MAME doesn't (LEDBlinky reads
+    /// MAME's own settings), so MAME controls get none. For anything else, in order: the same control elsewhere in
+    /// this emulator; the user's wiring (LEDBlinkyInputMap.xml); LEDBlinky's MAME control defaults, which describe
+    /// the same physical buttons; and last, MAME's standard keyboard codes, which an I-PAC sends out of the box.
+    /// Never from another emulator's games: that emulator may have been set up differently.
     /// </summary>
-    string FindInputCodes(XElement emulator, string control)
+    string FindInputCodes(XElement emulator, string control) => ResolveInputCodes(emulator, control, out _);
+
+    string ResolveInputCodes(XElement emulator, string control, out string source)
     {
+        source = "";
+        if (IsMameEmulator(emulator)) return "";
+
+        control = ControlNames.Canonical(control);
         string? Look(IEnumerable<XElement> pool) => pool
-            .Where(c => Same(Attr(c, "name"), control))
+            .Where(c => SameControl(Attr(c, "name"), control))
             .Select(c => Attr(c, "inputCodes"))
             .FirstOrDefault(s => s.Length > 0);
 
-        return Look(emulator.Descendants("control"))
-               ?? Look(Root.Elements("controlDefaults").Where(d => Same(Attr(d, "groupName"), Attr(emulator, "emuname")))
-                       .SelectMany(d => d.Descendants()))
-               ?? "";
+        var own = Look(emulator.Descendants("control"));
+        if (own != null) { source = "this emulator"; return own; }
+
+        if (WiringCodes.TryGetValue(control, out var wired) && wired.Length > 0) { source = "your wiring"; return wired; }
+
+        var defaults = Root.Elements("controlDefaults").OrderByDescending(d => IsMameName(Attr(d, "groupName")))
+            .SelectMany(d => d.Descendants());
+        var def = Look(defaults);
+        if (def != null) { source = "LEDBlinky's MAME defaults"; return def; }
+
+        var std = InputCodes.Standard(control);
+        if (std.Length > 0) { source = "standard I-PAC keys"; return std; }
+        return "";
     }
 
-    static void RemoveEmptyPlayers(XElement group)
+    static bool IsMameName(string name) => name.Trim().Equals("MAME", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Makes a default layout for an emulator that has none, so the user never needs LEDBlinky's Controls Editor:
+    /// every listed control with its colour and the input codes that tell LEDBlinky which LED it is.
+    /// Returns, for each control, where its input codes came from ("" when none could be found).
+    /// </summary>
+    public Dictionary<string, string> CreateDefaultLayout(string emu, IReadOnlyDictionary<string, string> colours)
     {
-        foreach (var p in group.Elements("player").Where(p => !p.Elements().Any()).ToList()) RemoveWithIndent(p);
+        var existing = DefaultGroupName(emu);
+        if (existing != null) throw new InvalidOperationException($"\"{emu}\" already has a default layout ({existing}).");
+
+        var emulator = FindEmulator(emu) ?? AddEmulator(emu.Trim());
+        var g = AddGroup(emulator, NewDefaultGroupName, "");
+        var sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (rawControl, colour) in colours)
+        {
+            var control = ControlNames.Canonical(rawControl);
+            var codes = ResolveInputCodes(emulator, control, out var source);
+            sources[control] = codes.Length > 0 ? source : "";
+            var el = new XElement("control",
+                new XAttribute("name", control),
+                new XAttribute("voice", ""),
+                new XAttribute("color", colour),
+                new XAttribute("inputCodes", codes));
+            AppendIndented(PlayerFor(g, control), el);
+        }
+        return sources;
+    }
+
+    /// <summary>Which of these controls would get no input codes in a new default for this emulator.</summary>
+    public IReadOnlyList<string> ControlsWithoutCodes(string emu, IEnumerable<string> controls)
+    {
+        var emulator = FindEmulator(emu) ?? new XElement("emulator", new XAttribute("emuname", emu));
+        if (IsMameEmulator(emulator)) return Array.Empty<string>();
+        return controls.Where(c => ResolveInputCodes(emulator, c, out _).Length == 0).ToList();
     }
 
     // ------------------------------------------------------------------ keeping the file tidy
@@ -356,7 +481,9 @@ public sealed class ControlsFile
         if (_doc.Declaration != null) sb.Append(_doc.Declaration).Append("\r\n");
         var body = new StringBuilder();
         foreach (var node in _doc.Nodes()) body.Append(node.ToString(SaveOptions.DisableFormatting));
-        sb.Append(body.ToString().TrimStart('\r', '\n'));
+        // .NET writes empty elements as <x a="1" />; LEDBlinky writes <x a="1"/>. Match it so a save only changes
+        // the lines that really changed.
+        sb.Append(body.ToString().TrimStart('\r', '\n').Replace("\" />", "\"/>"));
         if (!sb.ToString().EndsWith("\n")) sb.Append("\r\n");
         return sb.ToString();
     }

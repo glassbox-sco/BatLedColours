@@ -182,27 +182,3 @@ public static class GameScanner
         try { return Directory.GetDirectories(dir); } catch { return Array.Empty<string>(); }
     }
 }
-
-/// <summary>The cabinet's buttons, in the names LEDBlinky uses for them.</summary>
-public static class Layout
-{
-    public const int ButtonsPerPlayer = 6;
-
-    public static IReadOnlyList<string> PlayerControls(int player)
-    {
-        var list = new List<string>();
-        for (int b = 1; b <= ButtonsPerPlayer; b++) list.Add($"P{player}_BUTTON{b}");
-        list.Add($"P{player}_START");
-        list.Add($"P{player}_COIN");
-        return list;
-    }
-
-    public static IReadOnlyList<string> Standard => PlayerControls(1).Concat(PlayerControls(2)).ToList();
-
-    /// <summary>"P2_BUTTON3" becomes "P2_BUTTON3" for player 1 and back, for mirroring layouts.</summary>
-    public static string? MirrorName(string control, int toPlayer)
-    {
-        if (control.Length < 3 || control[0] is not ('P' or 'p') || control[2] != '_' || !char.IsDigit(control[1])) return null;
-        return "P" + toPlayer + control.Substring(2);
-    }
-}

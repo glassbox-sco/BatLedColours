@@ -45,6 +45,7 @@ public sealed class AppSettings
     public bool MameGamesUnderMame { get; set; } = true;
     public string LastSystem { get; set; } = "";
     public List<string> RecentColours { get; set; } = new();
+    public CabinetSpec Cabinet { get; set; } = new();
 
     public static string Dir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BatLedColours");

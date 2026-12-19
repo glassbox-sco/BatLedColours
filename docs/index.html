@@ -215,7 +215,7 @@
     <ol class="steps">
       <li><div><strong>Download and run BatLedColours.exe</strong><p>One self-contained file. Windows SmartScreen will probably warn you because the app isn't code-signed: click <em>More info</em>, then <em>Run anyway</em>.</p></div></li>
       <li><div><strong>Point it at LEDBlinky and RetroBat</strong><p>On the Setup tab, or press <em>Find it</em>. If BatLedBlinky is installed, its folders are used automatically.</p></div></li>
-      <li><div><strong>For systems other than MAME, set a default in LEDBlinky once</strong><p>LEDBlinky needs to know which LED each button is (its input codes). Set that up for the system's default in LEDBlinky's Controls Editor; every game you colour here copies it.</p></div></li>
+      <li><div><strong>Check your cabinet and make the defaults</strong><p>Your players, buttons and menu buttons are read from LEDBlinky's own wiring file, or you can set them by hand. One click gives every system a default layout, so LEDBlinky knows which LED each button is. No Controls Editor needed.</p></div></li>
       <li><div><strong>Paint, then Save to LEDBlinky</strong><p>Close LEDBlinky's Controls Editor while you do, so the two don't save over each other.</p></div></li>
     </ol>
   </div>
@@ -225,7 +225,8 @@
   <div class="wrap faq">
     <div class="sec-head"><h2 id="faq-h">Questions</h2></div>
     <details><summary>Do I need BatLedBlinky?</summary><p>To light buttons from RetroBat, yes, or something else that starts LEDBlinky with the game and emulator name. BatLedColours only sets the colours; it uses the same emulator names BatLedBlinky sends.</p></details>
-    <details><summary>A game I painted doesn't light up</summary><p>Check that the system has a default layout in LEDBlinky's Controls Editor (the app warns you when it doesn't), and that BatLedBlinky's log shows the same emulator name as the system's entry in BatLedColours.</p></details>
+    <details><summary>A game I painted doesn't light up</summary><p>Check the Setup tab says it found LEDBlinkyInputMap.xml (that's how it knows which LED each button is), and that BatLedBlinky's log shows the same emulator name as the system's entry in BatLedColours.</p></details>
+    <details><summary>My cabinet has 8 buttons, or 4 players</summary><p>The picture is drawn from your own wiring file, so it matches your panel: up to 4 players, up to 12 buttons each, plus your menu buttons along the top. Or set it up by hand on the Setup tab.</p></details>
     <details><summary>I want my old file back</summary><p>Every save copies the previous LEDBlinkyControls.xml to <code>%AppData%\BatLedColours\backups</code>. Copy one back into your LEDBlinky folder and rename it.</p></details>
     <details><summary>Does it change Colors.ini?</summary><p>No. It reads it to show MAME's original cabinet colours. Colours you set in LEDBlinkyControls.xml override it, as LEDBlinky's own documentation describes.</p></details>
   </div>
