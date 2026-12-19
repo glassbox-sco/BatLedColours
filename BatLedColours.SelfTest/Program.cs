@@ -67,6 +67,7 @@ public static class Program
             Palette(root);
             Scanner(root);
             Names(root);
+            Wiring(root);
             RealFiles(root);
         }
         catch (Exception ex)
@@ -236,6 +237,47 @@ public static class Program
         Check(mame.ToXml().Contains("inputCodes=\"\""), "a MAME default needs no codes");
     }
 
+    static void Wiring(string root)
+    {
+        Console.WriteLine("Wiring (LEDBlinkyInputMap.xml)");
+        const string map = @"<?xml version=""1.0"" encoding=""UTF-8""?>
+<dat>
+  <meta>
+    <description name=""Used by LEDBlinky for LED Input Map Data.""/>
+  </meta>
+  <ledController type=""6"" id=""1"" name=""iPACUltimateIO"">
+    <port number=""1"" label=""P1B1"" type=""R"" inputCodes=""KEYCODE_LCONTROL""/>
+    <port number=""2"" label=""P1B1"" type=""G"" inputCodes=""KEYCODE_LCONTROL""/>
+    <port number=""3"" label=""P1B1"" type=""B"" inputCodes=""KEYCODE_LCONTROL""/>
+    <port number=""4"" label=""P3B1"" type=""R"" inputCodes=""""/>
+    <port number=""5"" label="""" type="""" inputCodes=""""/>
+  </ledController>
+</dat>
+";
+        var file = InputMapFile.Parse(map);
+        var rows = file.Ports();
+        Check(rows.Count == 5 && rows[0].ControllerName == "iPACUltimateIO" && rows[3].Label == "P3B1", "reads ports");
+        Check(InputMapFile.Check(rows).Count == 0, "a good map has no problems");
+
+        rows[3].InputCodes = "KEYCODE_RCONTROL";
+        rows[4].Label = "P3B2"; rows[4].Type = "r"; rows[4].InputCodes = "KEYCODE_LCONTROL";
+        var problems = InputMapFile.Check(rows);
+        Check(problems.Count == 1 && problems[0].Contains("more than one button"), "spots one key on two buttons");
+        rows[4].InputCodes = "KEYCODE_RSHIFT";
+        Check(file.Apply(rows) == 4, "writes only what changed");
+        var text = file.ToXml();
+        Check(text.Contains(@"<port number=""4"" label=""P3B1"" type=""R"" inputCodes=""KEYCODE_RCONTROL""/>"), "keeps attribute order and style");
+        Check(text.Contains(@"<port number=""5"" label=""P3B2"" type=""R"" inputCodes=""KEYCODE_RSHIFT""/>"), "names an unused port");
+        var expect = map.Replace("\r\n", "\n");
+        var got = text.Replace("\r\n", "\n").Replace("KEYCODE_RCONTROL", "").Replace(@"label=""P3B2"" type=""R"" inputCodes=""KEYCODE_RSHIFT""", @"label="""" type="""" inputCodes=""""");
+        Check(got == expect, "nothing else in the file changes");
+
+        Check(KeyNames.ToInputCode("A") == "KEYCODE_A" && KeyNames.ToInputCode("D5") == "KEYCODE_5", "letters and digits");
+        Check(KeyNames.ToInputCode("LeftCtrl") == "KEYCODE_LCONTROL" && KeyNames.ToInputCode("Return") == "KEYCODE_ENTER", "modifiers and Enter");
+        Check(KeyNames.ToInputCode("NumPad0") == "KEYCODE_0_PAD" && KeyNames.ToInputCode("F12") == "KEYCODE_F12", "numpad and F keys");
+        Check(KeyNames.ToInputCode("VolumeUp") == null, "unknown keys give nothing");
+    }
+
     /// <summary>
     /// Optional: set BATLED_REAL_FILES to a folder holding a real LEDBlinkyControls.xml and LEDBlinkyInputMap.xml
     /// to check them too. Nobody's own files are kept in the repository.
@@ -278,6 +320,19 @@ public static class Program
         var diff = text.Split('\n').Length - before.Split('\n').Length;
         Console.WriteLine($"        file grew by {diff} lines");
         File.WriteAllText(Path.Combine(root, "..", "batledcolours-real-result.xml"), text);
+
+        var mapPath = Path.Combine(dir, Cabinet.FileName);
+        var im = InputMapFile.Load(mapPath);
+        var ports = im.Ports();
+        Console.WriteLine($"        input map: {ports.Count} ports, {ports.Select(p => p.Label).Where(l => l.Length > 0).Distinct().Count()} buttons, problems: {InputMapFile.Check(ports).Count}");
+        foreach (var p in ports.Where(p => p.Label == "P3B1")) p.InputCodes = "KEYCODE_TEST";
+        im.Apply(ports);
+        var mapCopy = Path.Combine(root, "real-map.xml");
+        im.Save(mapCopy, Path.Combine(root, "real-backups"));
+        var beforeMap = File.ReadAllText(mapPath).Split('\n');
+        var afterMap = File.ReadAllText(mapCopy).Split('\n');
+        int changedLines = beforeMap.Zip(afterMap, (a, b) => a.TrimEnd('\r') == b.TrimEnd('\r') ? 0 : 1).Sum();
+        Check(beforeMap.Length == afterMap.Length && changedLines == 3, "real input map: only P3B1's three ports changed");
     }
 
     static void Saving(string root)

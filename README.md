@@ -2,7 +2,7 @@
 
 <img src="assets/icon-256.png" width="96" align="right" alt="BatLedColours icon">
 
-A Windows app for choosing the arcade button colours of **every game an emulator runs**, saved straight into the file **LEDBlinky** reads when a game starts. It is the colour companion to [BatLedBlinky](https://github.com/glassbox-sco/BatLedBlinky), which tells LEDBlinky which game **RetroBat** is starting.
+A modern Windows configuration app for **LEDBlinky**: wire up your LED buttons, and choose the button colours of **every game an emulator runs**, saved straight into the files LEDBlinky reads. It replaces LEDBlinky's dated configuration tools, not LEDBlinky itself. It is the colour companion to [BatLedBlinky](https://github.com/glassbox-sco/BatLedBlinky), which tells LEDBlinky which game **RetroBat** is starting.
 
 ```
 BatLedColours  ->  LEDBlinkyControls.xml  <-  LEDBlinky reads it  <-  BatLedBlinky: "sf2" "MAME"
@@ -26,6 +26,8 @@ BatLedColours  ->  LEDBlinkyControls.xml  <-  LEDBlinky reads it  <-  BatLedBlin
 3. Pick a game, several games (Ctrl or Shift click, or *Select all*), or **Default for all games**.
 4. Pick a colour, then click buttons on the picture of your control panel to paint them: menu buttons in a strip along the top, then one area per player. Right-click a button to mark it as not used in that game.
 5. Press **Save to LEDBlinky**.
+
+**Wiring** (replaces LEDBlinky's configuration wizard for day-to-day changes): every LED port of your controller, which button it lights (its label, like `P1B1`), its colour channel (R, G, B) and its input code. Press *Press...* on a row and then the button on your cabinet, and its key becomes the input code, for all three ports of that button at once. Select ports and type a label to name a new button. The app points out buttons without input codes and keys used twice, then saves `LEDBlinkyInputMap.xml` with a backup. (Setting up a brand-new LED controller still needs LEDBlinky's wizard once.)
 
 Shortcuts: *Paint all player buttons*, *Copy Player 1 to the other players*, *Copy layout* / *Paste layout* between games, and *Go back to the default*.
 

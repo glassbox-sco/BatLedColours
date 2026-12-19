@@ -5,7 +5,7 @@
         Width="1280" Height="900" MinWidth="1080" MinHeight="720"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
-        FontFamily="Segoe UI" FontSize="13">
+        FontFamily="Segoe UI" FontSize="13" PreviewKeyDown="Window_PreviewKeyDown">
 
   <Window.Resources>
     <DataTemplate x:Key="CabTemplate">
@@ -227,8 +227,113 @@
         </Grid>
       </TabItem>
 
+      <!-- ============================ WIRING ============================ -->
+      <TabItem x:Name="WiringTab" Header="Wiring">
+        <Grid Margin="0,0,0,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="340"/>
+          </Grid.ColumnDefinitions>
+
+          <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,14,0" Padding="16">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top" Margin="2,0,0,12">
+                <TextBlock Style="{StaticResource CardTitle}" Text="LED ports"/>
+                <TextBlock x:Name="WiringSource" Style="{StaticResource Muted}" Margin="0,4,0,10"/>
+                <DockPanel>
+                  <CheckBox x:Name="ShowUnusedPortsBox" DockPanel.Dock="Right" Content="Show unused ports" IsChecked="True"
+                            VerticalAlignment="Center" Checked="ShowUnusedPorts_Changed" Unchecked="ShowUnusedPorts_Changed"/>
+                  <TextBox x:Name="PortSearchBox" TextChanged="PortSearch_TextChanged" Margin="0,0,16,0"
+                           ToolTip="Filter by label, port or input code"/>
+                </DockPanel>
+              </StackPanel>
+
+              <DataGrid x:Name="PortsGrid" AutoGenerateColumns="False"
+                        CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" CanUserSortColumns="False"
+                        HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                        HorizontalGridLinesBrush="{StaticResource LineBrush}"
+                        Background="{StaticResource PanelBrush}" RowBackground="{StaticResource PanelBrush}"
+                        AlternatingRowBackground="{StaticResource PanelAltBrush}"
+                        BorderBrush="{StaticResource LineBrush}" BorderThickness="1" RowHeight="36"
+                        Foreground="{StaticResource TextBrush}" SelectionMode="Extended" SelectionUnit="FullRow"
+                        CellEditEnding="PortsGrid_CellEditEnding" EnableRowVirtualization="True">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Controller" Width="130" Binding="{Binding Controller}" IsReadOnly="True"/>
+                  <DataGridTextColumn Header="Port" Width="60" Binding="{Binding Number}" IsReadOnly="True"/>
+                  <DataGridTemplateColumn Header="" Width="30" IsReadOnly="True">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <Ellipse Width="14" Height="14" Fill="{Binding Swatch}" Stroke="{StaticResource LineBrush}"/>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="Button (label)" Width="140" Binding="{Binding Label, UpdateSourceTrigger=LostFocus}"
+                                      EditingElementStyle="{StaticResource CellEdit}"/>
+                  <DataGridTextColumn Header="Colour" Width="70" Binding="{Binding Type, UpdateSourceTrigger=LostFocus}"
+                                      EditingElementStyle="{StaticResource CellEdit}"/>
+                  <DataGridTextColumn Header="Input codes" Width="*" Binding="{Binding InputCodes, UpdateSourceTrigger=LostFocus}"
+                                      EditingElementStyle="{StaticResource CellEdit}"/>
+                  <DataGridTemplateColumn Header="" Width="120" IsReadOnly="True">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <Button Content="{Binding CaptureText}" Padding="10,3" Margin="4,2" Click="CapturePort_Click"
+                                ToolTip="Then press the button on your cabinet: its key becomes this button's input code"/>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+          </Border>
+
+          <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource CardTitle}" Text="How this works"/>
+                  <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,0" LineHeight="20"
+                             Text="Each LED port lights one colour of one button. Give the three ports of an RGB button the same label (like P1B1) and the colours R, G and B. A button's input code is the key your encoder sends when it's pressed: LEDBlinky uses it to find the button's LED for each game. Press Press... on a row, then the button on your cabinet, to fill it in."/>
+                  <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0" LineHeight="20"
+                             Text="Joystick-style encoders send codes like JOYCODE_1_BUTTON1 instead of keys: type those in."/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource CardTitle}" Text="Name a button"/>
+                  <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                             Text="Select its ports in the list (Ctrl or Shift click), type a label, and the ports become that button: three ports get R, G and B in order, one port is a single-colour LED."/>
+                  <TextBox x:Name="NewLabelBox" Margin="0,12,0,0" ToolTip="For example P1B1, P2START, P1COIN, EXIT"/>
+                  <TextBlock x:Name="LabelSuggestions" Style="{StaticResource Muted}" Margin="0,6,0,0" FontSize="12"/>
+                  <WrapPanel Margin="0,12,0,0">
+                    <Button Content="Name selected ports" Margin="0,0,8,8" Click="NameSelectedPorts_Click"/>
+                    <Button Content="Clear selected ports" Margin="0,0,8,8" Click="ClearSelectedPorts_Click"
+                            ToolTip="Marks the ports as unused"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource CardTitle}" Text="Check and save"/>
+                  <TextBlock x:Name="WiringProblems" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                  <WrapPanel Margin="0,12,0,0">
+                    <Button x:Name="SaveWiringButton" Content="Save wiring" Style="{StaticResource AccentButton}"
+                            Margin="0,0,8,8" Click="SaveWiring_Click" IsEnabled="False"/>
+                    <Button x:Name="DiscardWiringButton" Content="Discard changes" Margin="0,0,8,8"
+                            Click="DiscardWiring_Click" IsEnabled="False"/>
+                  </WrapPanel>
+                  <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" FontSize="12"
+                             Text="Saves LEDBlinkyInputMap.xml, with a backup first. Restart LEDBlinky (or your front end) afterwards so it reads the new wiring."/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
       <!-- ============================ SETUP ============================ -->
-      <TabItem Header="Setup">
+      <TabItem x:Name="SetupTab" Header="Setup">
         <ScrollViewer VerticalScrollBarVisibility="Auto" TextElement.Foreground="{StaticResource TextBrush}">
           <StackPanel Margin="0,0,12,0">
 

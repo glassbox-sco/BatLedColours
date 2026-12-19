@@ -81,6 +81,74 @@ public sealed class PlayerVm
     public int Columns { get; init; } = 3;
 }
 
+/// <summary>One row of the Wiring tab: an LED port.</summary>
+public sealed class PortVm : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public event Action<PortVm, string>? Edited;
+
+    public PortRow Row { get; }
+    public PortVm(PortRow row) => Row = row;
+
+    public string Controller => Row.ControllerName.Length > 0 ? Row.ControllerName : "Controller " + Row.ControllerId;
+    public int Number => Row.Number;
+
+    public string Label
+    {
+        get => Row.Label;
+        set => Change(value, v => Row.Label = v, Row.Label, nameof(Label), upper: true);
+    }
+
+    public string Type
+    {
+        get => Row.Type;
+        set => Change(value, v => Row.Type = v, Row.Type, nameof(Type), upper: true);
+    }
+
+    public string InputCodes
+    {
+        get => Row.InputCodes;
+        set => Change(value, v => Row.InputCodes = v, Row.InputCodes, nameof(InputCodes), upper: true);
+    }
+
+    string _captureText = "Press...";
+    public string CaptureText
+    {
+        get => _captureText;
+        set { _captureText = value; Raise(nameof(CaptureText)); }
+    }
+
+    public Brush Swatch => Row.Label.Length == 0 ? MainWindow.UnusedPortBrush : Row.Type.ToUpperInvariant() switch
+    {
+        "R" => Brushes.Red,
+        "G" => Brushes.LimeGreen,
+        "B" => Brushes.DodgerBlue,
+        _ => Brushes.White,
+    };
+
+    /// <summary>Sets a value without telling anyone it was edited (used when one edit updates its sibling ports).</summary>
+    public void SetQuietly(string? label = null, string? type = null, string? codes = null)
+    {
+        if (label != null) Row.Label = label;
+        if (type != null) Row.Type = type;
+        if (codes != null) Row.InputCodes = codes;
+        Raise(nameof(Label)); Raise(nameof(Type)); Raise(nameof(InputCodes)); Raise(nameof(Swatch));
+    }
+
+    void Change(string? value, Action<string> set, string old, string name, bool upper)
+    {
+        var v = (value ?? "").Trim();
+        if (upper) v = v.ToUpperInvariant();
+        if (v == old) return;
+        set(v);
+        Raise(name);
+        Raise(nameof(Swatch));
+        Edited?.Invoke(this, name);
+    }
+
+    void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
 public sealed class PaletteRow
 {
     public string Name { get; init; } = "";
@@ -102,6 +170,7 @@ public partial class MainWindow : Window
     internal static readonly Brush TextBrush = MakeBrush("#E8ECF5");
     internal static readonly Brush LineBrush = MakeBrush("#2B3247");
     static readonly Brush OffBrush = MakeBrush("#1A1F2B");
+    internal static readonly Brush UnusedPortBrush = MakeBrush("#2B3247");
     static readonly Brush UnknownBrush = MakeBrush("#6B7280");
     static readonly DoubleCollection Dashed = MakeDash();
 
@@ -116,6 +185,12 @@ public partial class MainWindow : Window
     EmulatorNames _names = new();
     Cabinet _wiring = Cabinet.Assumed();
     Cabinet _cabinet = Cabinet.Assumed();
+
+    InputMapFile? _map;
+    List<PortVm> _ports = new();
+    bool _wiringDirty;
+    PortVm? _capturing;
+    readonly DispatcherTimer _captureTimer = new() { Interval = TimeSpan.FromSeconds(10) };
 
     List<GameItem> _games = new();
     SystemItem? _system;
@@ -179,6 +254,8 @@ public partial class MainWindow : Window
         };
 
         Closing += OnClosing;
+        _captureTimer.Tick += (_, _) => StopCapture("Stopped waiting for a button.");
+        LabelSuggestions.Text = "Usual labels: P1B1 to P4B10, P1START, P1COIN, SELECT, EXIT, PAUSE, TRACKBALL.";
 
         _loading = false;
         LoadEverything(keepSystem: false);
@@ -223,6 +300,7 @@ public partial class MainWindow : Window
     void LoadEverything(bool keepSystem)
     {
         if (!_dirty) LoadControls();
+        if (!_wiringDirty) LoadWiring();
         LoadSideFiles();
         RefreshSetupStatus();
         RefreshPalette();
@@ -1107,7 +1185,7 @@ public partial class MainWindow : Window
         if (folder.Length == 0 || !Directory.Exists(folder))
         {
             Info("Choose your LEDBlinky folder on the Setup tab first.");
-            Tabs.SelectedIndex = 1;
+            Tabs.SelectedItem = SetupTab;
             return false;
         }
 
@@ -1146,6 +1224,16 @@ public partial class MainWindow : Window
 
     void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (_wiringDirty)
+        {
+            var answer = MessageBox.Show("Save your wiring changes (LEDBlinkyInputMap.xml) before closing?", AppTitle,
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel || (answer == MessageBoxResult.Yes && !SaveWiringNow()))
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
         if (_dirty)
         {
             var answer = MessageBox.Show("Save your colour changes to LEDBlinky before closing?", AppTitle,
@@ -1157,6 +1245,216 @@ public partial class MainWindow : Window
             }
         }
         SaveSettings();
+    }
+
+    // ------------------------------------------------------------------ wiring tab
+
+    string InputMapPath => LedBlinkyFolder.Length == 0 ? "" : Path.Combine(LedBlinkyFolder, Cabinet.FileName);
+
+    void LoadWiring()
+    {
+        StopCapture(null);
+        _map = null;
+        _ports = new List<PortVm>();
+        var path = InputMapPath;
+        if (path.Length == 0 || !File.Exists(path))
+        {
+            WiringSource.Text = "No LEDBlinkyInputMap.xml in your LEDBlinky folder yet. Run LEDBlinky's configuration " +
+                                "wizard once so it records your LED controller and its ports; then everything else can be set here.";
+            ApplyPortFilter();
+            RefreshWiringState();
+            return;
+        }
+        try
+        {
+            _map = InputMapFile.Load(path);
+            _ports = _map.Ports().Select(r => new PortVm(r)).ToList();
+            foreach (var p in _ports) p.Edited += OnPortEdited;
+            var controllers = _map.ControllerList.Select(c => c.Name.Length > 0 ? c.Name : "controller " + c.Id);
+            WiringSource.Text = $"{_ports.Count} ports on {string.Join(", ", controllers)}. From {path}";
+        }
+        catch (Exception ex)
+        {
+            WiringSource.Text = "LEDBlinkyInputMap.xml couldn't be read: " + ex.Message;
+        }
+        ApplyPortFilter();
+        RefreshWiringState();
+    }
+
+    void ApplyPortFilter()
+    {
+        IEnumerable<PortVm> list = _ports;
+        if (ShowUnusedPortsBox.IsChecked != true) list = list.Where(p => p.Label.Length > 0);
+        var q = PortSearchBox.Text.Trim();
+        if (q.Length > 0)
+            list = list.Where(p => p.Label.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                                   p.InputCodes.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                                   p.Number.ToString() == q);
+        PortsGrid.ItemsSource = list.ToList();
+    }
+
+    void ShowUnusedPorts_Changed(object sender, RoutedEventArgs e) { if (!_loading) ApplyPortFilter(); }
+    void PortSearch_TextChanged(object sender, TextChangedEventArgs e) { if (!_loading) ApplyPortFilter(); }
+
+    void PortsGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e) { /* PortVm reports its own edits */ }
+
+    /// <summary>The ports of one RGB button share a label and input codes: an edit to one updates the others.</summary>
+    void OnPortEdited(PortVm port, string what)
+    {
+        if (what == nameof(PortVm.InputCodes) && port.Label.Length > 0)
+            foreach (var sib in _ports.Where(p => p != port && p.Label.Equals(port.Label, StringComparison.OrdinalIgnoreCase)))
+                sib.SetQuietly(codes: port.InputCodes);
+
+        if (what == nameof(PortVm.Label) && port.Label.Length > 0)
+        {
+            // Joining an existing button: take its input codes, unless this port already has some.
+            var codes = _ports.Where(p => p != port && p.Label.Equals(port.Label, StringComparison.OrdinalIgnoreCase))
+                .Select(p => p.InputCodes).FirstOrDefault(c => c.Length > 0);
+            if (codes != null && port.InputCodes.Length == 0) port.SetQuietly(codes: codes);
+        }
+        MarkWiringDirty();
+    }
+
+    void MarkWiringDirty()
+    {
+        _wiringDirty = true;
+        RefreshWiringState();
+    }
+
+    void RefreshWiringState()
+    {
+        SaveWiringButton.IsEnabled = _wiringDirty && _map != null;
+        DiscardWiringButton.IsEnabled = _wiringDirty;
+        if (_map == null)
+        {
+            SetStatus(WiringProblems, "", Muted);
+            return;
+        }
+
+        var rows = _ports.Select(p => p.Row).ToList();
+        var problems = InputMapFile.Check(rows);
+        var noCodes = rows.Where(r => r.Label.Length > 0 && r.InputCodes.Length == 0)
+            .Select(r => r.Label).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        int buttons = rows.Where(r => r.Label.Length > 0).Select(r => r.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+        var text = $"{buttons} buttons on {rows.Count} ports.";
+        if (noCodes.Count > 0) text += $"\n\nNo input codes yet (LEDBlinky can't light these in games): {string.Join(", ", noCodes)}.";
+        if (problems.Count > 0) text += "\n\n" + string.Join("\n", problems.Select(p => "\u2022 " + p));
+        if (_wiringDirty) text += "\n\nYou have unsaved wiring changes.";
+        SetStatus(WiringProblems, (problems.Count == 0 && noCodes.Count == 0 ? "\u2713  " : "") + text,
+            problems.Count > 0 ? Bad : noCodes.Count > 0 ? Warn : Good);
+    }
+
+    void CapturePort_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: PortVm port }) return;
+        if (_capturing == port) { StopCapture("Cancelled."); return; }
+        StopCapture(null);
+        _capturing = port;
+        port.CaptureText = "Press it now";
+        _captureTimer.Start();
+        Footer($"Press the cabinet button for {(port.Label.Length > 0 ? port.Label : "port " + port.Number)} now...");
+    }
+
+    void StopCapture(string? message)
+    {
+        _captureTimer.Stop();
+        if (_capturing != null) _capturing.CaptureText = "Press...";
+        _capturing = null;
+        if (message != null) Footer(message);
+    }
+
+    void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_capturing == null) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is Key.None or Key.ImeProcessed or Key.DeadCharProcessed) return;
+        e.Handled = true; // the key belongs to the capture, not to whatever has focus
+
+        var code = KeyNames.ToInputCode(key.ToString());
+        var port = _capturing;
+        if (code == null)
+        {
+            StopCapture($"That key ({key}) has no name LEDBlinky knows. Type the input code into the row instead.");
+            return;
+        }
+        StopCapture(null);
+        port.InputCodes = code; // also updates the button's other ports
+        var others = _ports.Where(p => p != port && p.Label.Length > 0 && p.InputCodes.Equals(code, StringComparison.OrdinalIgnoreCase)
+                                       && !p.Label.Equals(port.Label, StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Label).Distinct().ToList();
+        Footer($"{(port.Label.Length > 0 ? port.Label : "Port " + port.Number)} is now {code}." +
+               (others.Count > 0 ? $" {string.Join(", ", others)} already uses that key." : ""));
+    }
+
+    void NameSelectedPorts_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = PortsGrid.SelectedItems.OfType<PortVm>().OrderBy(p => p.Row.ControllerId).ThenBy(p => p.Number).ToList();
+        var label = NewLabelBox.Text.Trim().ToUpperInvariant();
+        if (selected.Count == 0) { Info("Select the button's ports in the list first (Ctrl or Shift click)."); return; }
+        if (label.Length == 0) { Info("Type the button's label first, such as P1B1, P2START or EXIT."); return; }
+        if (selected.Count != 1 && selected.Count != 3)
+        {
+            Info("Select three ports for an RGB button (red, green, blue in that order) or one for a single-colour LED.");
+            return;
+        }
+
+        var codes = _ports.Where(p => !selected.Contains(p) && p.Label.Equals(label, StringComparison.OrdinalIgnoreCase))
+                        .Select(p => p.InputCodes).FirstOrDefault(c => c.Length > 0)
+                    ?? selected.Select(p => p.InputCodes).FirstOrDefault(c => c.Length > 0) ?? "";
+        var types = selected.Count == 3 ? new[] { "R", "G", "B" } : new[] { "" };
+        for (int i = 0; i < selected.Count; i++) selected[i].SetQuietly(label, types[i], codes);
+        MarkWiringDirty();
+        ApplyPortFilter();
+        Footer($"Ports {string.Join(", ", selected.Select(p => p.Number))} are now {label}." +
+               (codes.Length == 0 ? " Press... on one of them to give it its input code." : ""));
+    }
+
+    void ClearSelectedPorts_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = PortsGrid.SelectedItems.OfType<PortVm>().ToList();
+        if (selected.Count == 0) return;
+        foreach (var p in selected) p.SetQuietly("", "", "");
+        MarkWiringDirty();
+        ApplyPortFilter();
+        Footer($"{selected.Count} port(s) marked as unused.");
+    }
+
+    bool SaveWiringNow()
+    {
+        if (_map == null) return false;
+        PortsGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        var problems = InputMapFile.Check(_ports.Select(p => p.Row));
+        if (problems.Count > 0 && MessageBox.Show(
+                "The wiring has problems:\n\n" + string.Join("\n", problems) + "\n\nSave anyway?",
+                AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
+        try
+        {
+            _map.Apply(_ports.Select(p => p.Row));
+            var backup = _map.Save(InputMapPath, AppSettings.BackupDir);
+            _wiringDirty = false;
+            LoadEverything(keepSystem: true); // the cabinet picture and input codes follow the new wiring
+            Footer("Wiring saved" + (backup != null ? ". The previous version is in the backups folder." : ".") +
+                   " Restart LEDBlinky or your front end so it reads it.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Couldn't save LEDBlinkyInputMap.xml:\n\n" + ex.Message, AppTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    void SaveWiring_Click(object sender, RoutedEventArgs e) => SaveWiringNow();
+
+    void DiscardWiring_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_wiringDirty) return;
+        if (MessageBox.Show("Throw away the wiring changes you haven't saved?", AppTitle,
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _wiringDirty = false;
+        LoadWiring();
+        Footer("Wiring changes discarded");
     }
 
     // ------------------------------------------------------------------ setup tab

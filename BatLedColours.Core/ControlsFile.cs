@@ -486,7 +486,7 @@ public sealed class ControlsFile
         foreach (var node in _doc.Nodes()) body.Append(node.ToString(SaveOptions.DisableFormatting));
         // .NET writes empty elements as <x a="1" />; LEDBlinky writes <x a="1"/>. Match it so a save only changes
         // the lines that really changed.
-        sb.Append(body.ToString().TrimStart('\r', '\n').Replace("\" />", "\"/>"));
+        sb.Append(body.ToString().TrimStart('\r', '\n').Replace("\" />", "\"/>").Replace("&gt;", ">"));
         if (!sb.ToString().EndsWith("\n")) sb.Append("\r\n");
         return sb.ToString();
     }
