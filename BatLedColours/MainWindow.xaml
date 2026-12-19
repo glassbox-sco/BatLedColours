@@ -284,18 +284,87 @@
                   <TextBlock Grid.Row="0" Grid.Column="2" x:Name="PlayersValue" Style="{StaticResource FieldLabel}"
                              HorizontalAlignment="Center" Text="2"/>
 
-                  <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="Buttons per player"/>
-                  <Slider Grid.Row="1" Grid.Column="1" x:Name="ButtonsSlider" Minimum="1" Maximum="12" Value="6"
-                          Foreground="{StaticResource AccentBrush}" VerticalAlignment="Bottom" Margin="0,0,0,4"
-                          ValueChanged="CabinetSlider_Changed"/>
-                  <TextBlock Grid.Row="1" Grid.Column="2" x:Name="ButtonsValue" Style="{StaticResource FieldLabel}"
-                             HorizontalAlignment="Center" Text="6"/>
-
-                  <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,14,0,0">
-                    <CheckBox x:Name="StartBox" Content="Each player has a Start button" IsChecked="True"
-                              Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
-                    <CheckBox x:Name="CoinBox" Content="Each player has a Coin button" IsChecked="True" Margin="24,0,0,0"
-                              Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                  <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,4,0,0">
+                    <Grid x:Name="PlayerRow1" Margin="0,8,0,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="*" MaxWidth="240"/>
+                        <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="Player 1" FontWeight="SemiBold" VerticalAlignment="Center"
+                                 Foreground="{StaticResource TextBrush}"/>
+                      <Slider Grid.Column="1" x:Name="Buttons1Slider" Minimum="1" Maximum="12" Value="6"
+                              Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"
+                              ValueChanged="CabinetSlider_Changed"/>
+                      <TextBlock Grid.Column="2" x:Name="Buttons1Value" Text="6 buttons" Margin="12,0,0,0"
+                                 VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"/>
+                      <CheckBox Grid.Column="3" x:Name="Start1Box" Content="Start" IsChecked="True" Margin="12,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                      <CheckBox Grid.Column="4" x:Name="Coin1Box" Content="Coin" IsChecked="True" Margin="20,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                    </Grid>
+                    <Grid x:Name="PlayerRow2" Margin="0,8,0,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="*" MaxWidth="240"/>
+                        <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="Player 2" FontWeight="SemiBold" VerticalAlignment="Center"
+                                 Foreground="{StaticResource TextBrush}"/>
+                      <Slider Grid.Column="1" x:Name="Buttons2Slider" Minimum="1" Maximum="12" Value="6"
+                              Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"
+                              ValueChanged="CabinetSlider_Changed"/>
+                      <TextBlock Grid.Column="2" x:Name="Buttons2Value" Text="6 buttons" Margin="12,0,0,0"
+                                 VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"/>
+                      <CheckBox Grid.Column="3" x:Name="Start2Box" Content="Start" IsChecked="True" Margin="12,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                      <CheckBox Grid.Column="4" x:Name="Coin2Box" Content="Coin" IsChecked="True" Margin="20,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                    </Grid>
+                    <Grid x:Name="PlayerRow3" Margin="0,8,0,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="*" MaxWidth="240"/>
+                        <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="Player 3" FontWeight="SemiBold" VerticalAlignment="Center"
+                                 Foreground="{StaticResource TextBrush}"/>
+                      <Slider Grid.Column="1" x:Name="Buttons3Slider" Minimum="1" Maximum="12" Value="6"
+                              Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"
+                              ValueChanged="CabinetSlider_Changed"/>
+                      <TextBlock Grid.Column="2" x:Name="Buttons3Value" Text="6 buttons" Margin="12,0,0,0"
+                                 VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"/>
+                      <CheckBox Grid.Column="3" x:Name="Start3Box" Content="Start" IsChecked="True" Margin="12,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                      <CheckBox Grid.Column="4" x:Name="Coin3Box" Content="Coin" IsChecked="True" Margin="20,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                    </Grid>
+                    <Grid x:Name="PlayerRow4" Margin="0,8,0,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="*" MaxWidth="240"/>
+                        <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="Player 4" FontWeight="SemiBold" VerticalAlignment="Center"
+                                 Foreground="{StaticResource TextBrush}"/>
+                      <Slider Grid.Column="1" x:Name="Buttons4Slider" Minimum="1" Maximum="12" Value="6"
+                              Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"
+                              ValueChanged="CabinetSlider_Changed"/>
+                      <TextBlock Grid.Column="2" x:Name="Buttons4Value" Text="6 buttons" Margin="12,0,0,0"
+                                 VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"/>
+                      <CheckBox Grid.Column="3" x:Name="Start4Box" Content="Start" IsChecked="True" Margin="12,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                      <CheckBox Grid.Column="4" x:Name="Coin4Box" Content="Coin" IsChecked="True" Margin="20,0,0,0"
+                                VerticalAlignment="Center" Checked="CabinetForm_Changed" Unchecked="CabinetForm_Changed"/>
+                    </Grid>
                   </StackPanel>
 
                   <StackPanel Grid.Row="3" Grid.ColumnSpan="3">

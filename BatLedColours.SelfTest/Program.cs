@@ -180,26 +180,36 @@ public static class Program
 </ledController></dat>");
         var f = ControlsFile.Parse(Sample);
         var cab = Cabinet.Load(map, f);
-        Check(cab.FromWiring && cab.Players.Select(p => p.Number).SequenceEqual(new[] { 1, 2 }), "reads players from the input map, skipping unwired ones");
+        Check(cab.FromWiring && cab.Players.Select(p => p.Number).SequenceEqual(new[] { 1, 2, 3 }), "reads players from the input map, wired or not");
+        Check(cab.Unwired.Select(c => c.Control).SequenceEqual(new[] { "P3_BUTTON1" }), "knows which buttons have no input codes");
         Check(cab.Players[0].Buttons.Count == 2 && cab.Players[1].Buttons.Select(b => b.Control).SequenceEqual(new[] { "P2_BUTTON5", "P2_BUTTON6" }), "reads each player's buttons");
         Check(cab.Players[1].Start?.Control == "START2" && cab.Players[0].Start == null, "reads start buttons");
         Check(cab.SystemButtons.Count == 1 && cab.SystemButtons[0].Label == "Exit" && cab.SystemButtons[0].Codes == "KEYCODE_ESC", "menu buttons, not the trackball");
         Check(Cabinet.Load(Path.Combine(root, "nope.xml")).Players.Count == 2 && !Cabinet.Load(null).FromWiring, "no input map: 2 players with 6 buttons");
 
-        var spec = new CabinetSpec { Manual = true, Players = 4, ButtonsPerPlayer = 8, MenuButtons = { "Exit", "Pause", " " } };
+        var spec = new CabinetSpec { Manual = true, Players = 4, MenuButtons = { "Exit", "Pause", " " } };
+        foreach (var ps in spec.PlayerList) ps.Buttons = 8;
+        spec.PlayerList[3] = new PlayerSpec { Buttons = 4, Start = true, Coin = false };
         var manual = Cabinet.FromSpec(spec, cab);
-        Check(manual.Players.Count == 4 && manual.Players.All(p => p.Buttons.Count == 8 && p.Start != null && p.Coin != null), "a 4-player, 8-button cabinet by hand");
+        Check(manual.Players.Count == 4 && manual.Players.Take(3).All(p => p.Buttons.Count == 8 && p.Start != null && p.Coin != null), "a 4-player, 8-button cabinet by hand");
+        Check(manual.Players[3].Buttons.Count == 4 && manual.Players[3].Start != null && manual.Players[3].Coin == null, "each player can differ");
         Check(manual.Codes["P2_BUTTON5"] == "KEYCODE_I" && manual.Codes["P1_BUTTON3"] == "KEYCODE_SPACE", "by hand still uses the wiring, then standard keys");
-        Check(!manual.Codes.ContainsKey("P3_BUTTON1"), "no made-up codes for player 3");
+        Check(!manual.Codes.ContainsKey("P3_BUTTON2"), "no made-up codes for player 3");
         Check(manual.SystemButtons.Select(b => b.Label).SequenceEqual(new[] { "Exit", "Pause" }) && manual.SystemButtons[0].Codes == "KEYCODE_ESC", "menu buttons by name, matched to the wiring");
         var back = CabinetSpec.From(cab);
-        Check(back.Players == 2 && back.ButtonsPerPlayer == 2 && back.MenuButtons.SequenceEqual(new[] { "Exit" }), "the Setup form starts from the wiring");
+        Check(back.Players == 3 && back.PlayerList[0].Buttons == 2 && back.PlayerList[2].Buttons == 1 && !back.PlayerList[2].Start
+              && back.MenuButtons.SequenceEqual(new[] { "Exit" }), "the Setup form starts from the wiring");
 
         var standard = Cabinet.Assumed().All.Select(c => c.Control).ToList();
         Check(f.ControlsWithoutCodes("nes", standard).SequenceEqual(new[] { "P2_BUTTON5", "P2_BUTTON6" }),
             "without the wiring, only P2 buttons 5 and 6 are unknown");
         f.WiringCodes = cab.Codes;
         Check(f.ControlsWithoutCodes("nes", standard).Count == 0, "with the wiring, every button is known");
+        var g = ControlsFile.Parse(Sample);
+        g.WiringCodes = cab.AllCodes;
+        g.WiringIsAuthoritative = true;
+        Check(g.ControlsWithoutCodes("nes", new[] { "P3_BUTTON1", "P1_BUTTON1" }).SequenceEqual(new[] { "P3_BUTTON1" }),
+            "a button the wiring lists without codes gets none borrowed");
 
         var colours = standard.ToDictionary(c => c, c => "White");
         var sources = f.CreateDefaultLayout("nes", colours);
@@ -239,14 +249,17 @@ public static class Program
         var src = Path.Combine(dir, ControlsFile.FileName);
         var f = ControlsFile.Load(src);
         var cab = Cabinet.Load(Path.Combine(dir, Cabinet.FileName), f);
-        f.WiringCodes = cab.Codes;
+        f.WiringCodes = cab.AllCodes;
+        f.WiringIsAuthoritative = true;
         Console.WriteLine($"        cabinet: {string.Join(", ", cab.Players.Select(p => $"P{p.Number} {p.Buttons.Count} buttons" + (p.Start != null ? " +start" : "") + (p.Coin != null ? " +coin" : "")))}");
         Console.WriteLine($"        menu buttons: {string.Join(", ", cab.SystemButtons.Select(b => $"{b.Label}={b.Control} ({b.Codes})"))}");
         Console.WriteLine($"        emulators: {string.Join(", ", f.EmulatorNames)}");
         Check(cab.FromWiring && cab.Players.Count > 0, "reads the real input map");
 
-        var all = cab.All.Select(c => c.Control).ToList();
-        Check(f.ControlsWithoutCodes("snes", all).Count == 0, "every real button has input codes for a new system");
+        var all = cab.All.Where(c => c.Codes.Length > 0).Select(c => c.Control).ToList();
+        Check(f.ControlsWithoutCodes("snes", all).Count == 0, "every wired real button has input codes for a new system");
+        Check(f.ControlsWithoutCodes("snes", cab.Unwired.Select(c => c.Control)).Count == cab.Unwired.Count, "unwired real buttons get none");
+        Console.WriteLine("        unwired: " + string.Join(", ", cab.Unwired.Select(c => c.Control)));
 
         var before = File.ReadAllText(src);
         var sources = f.CreateDefaultLayout("snes", all.ToDictionary(c => c, c => "White"));

@@ -43,6 +43,12 @@ public sealed class ControlsFile
     public IReadOnlyDictionary<string, string> WiringCodes { get; set; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// True when <see cref="WiringCodes"/> came from the user's input map. Then a control it lists with no codes
+    /// really has none, and no codes are borrowed for it from anywhere else: they wouldn't match any LED.
+    /// </summary>
+    public bool WiringIsAuthoritative { get; set; }
+
     ControlsFile(XDocument doc, bool hadBom)
     {
         _doc = doc;
@@ -381,7 +387,11 @@ public sealed class ControlsFile
         var own = Look(emulator.Descendants("control"));
         if (own != null) { source = "this emulator"; return own; }
 
-        if (WiringCodes.TryGetValue(control, out var wired) && wired.Length > 0) { source = "your wiring"; return wired; }
+        if (WiringCodes.TryGetValue(control, out var wired))
+        {
+            if (wired.Length > 0) { source = "your wiring"; return wired; }
+            if (WiringIsAuthoritative) return "";
+        }
 
         var defaults = Root.Elements("controlDefaults").OrderByDescending(d => IsMameName(Attr(d, "groupName")))
             .SelectMany(d => d.Descendants());

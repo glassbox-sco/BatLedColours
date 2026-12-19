@@ -264,7 +264,8 @@ public partial class MainWindow : Window
     {
         var spec = _settings.Cabinet;
         _cabinet = spec.Manual ? Cabinet.FromSpec(spec, _wiring.FromWiring ? _wiring : null) : _wiring;
-        _controls.WiringCodes = _cabinet.Codes;
+        _controls.WiringCodes = _cabinet.AllCodes;
+        _controls.WiringIsAuthoritative = _wiring.FromWiring;
         FillCabinetForm();
         RefreshCabinetSummary();
     }
@@ -279,17 +280,31 @@ public partial class MainWindow : Window
             var spec = _settings.Cabinet.Manual ? _settings.Cabinet.Clamped() : CabinetSpec.From(_cabinet);
             ManualCabinetBox.IsChecked = _settings.Cabinet.Manual;
             PlayersSlider.Value = spec.Players;
-            ButtonsSlider.Value = spec.ButtonsPerPlayer;
-            StartBox.IsChecked = spec.StartButtons;
-            CoinBox.IsChecked = spec.CoinButtons;
-            MenuButtonsBox.Text = string.Join(", ", spec.MenuButtons);
             PlayersValue.Text = spec.Players.ToString();
-            ButtonsValue.Text = spec.ButtonsPerPlayer.ToString();
+            var rows = PlayerRows();
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var ps = spec.PlayerList[i];
+                rows[i].Slider.Value = ps.Buttons;
+                rows[i].Value.Text = ps.Buttons + (ps.Buttons == 1 ? " button" : " buttons");
+                rows[i].Start.IsChecked = ps.Start;
+                rows[i].Coin.IsChecked = ps.Coin;
+                rows[i].Row.Visibility = i < spec.Players ? Visibility.Visible : Visibility.Collapsed;
+            }
+            MenuButtonsBox.Text = string.Join(", ", spec.MenuButtons);
             CabinetForm.IsEnabled = _settings.Cabinet.Manual;
             CabinetForm.Opacity = _settings.Cabinet.Manual ? 1 : 0.55;
         }
         finally { _fillingForm = false; }
     }
+
+    (Grid Row, Slider Slider, TextBlock Value, CheckBox Start, CheckBox Coin)[] PlayerRows() => new[]
+    {
+        (PlayerRow1, Buttons1Slider, Buttons1Value, Start1Box, Coin1Box),
+        (PlayerRow2, Buttons2Slider, Buttons2Value, Start2Box, Coin2Box),
+        (PlayerRow3, Buttons3Slider, Buttons3Value, Start3Box, Coin3Box),
+        (PlayerRow4, Buttons4Slider, Buttons4Value, Start4Box, Coin4Box),
+    };
 
     void RefreshCabinetSummary()
     {
@@ -310,27 +325,66 @@ public partial class MainWindow : Window
             text += ". Menu buttons: " + string.Join(", ", _cabinet.SystemButtons.Select(b => b.Label));
         text += ".";
 
-        var unknown = _cabinet.All.Where(c => c.Codes.Length == 0).Select(c => c.Label == c.Control ? c.Control : c.Label).ToList();
+        var unwired = _cabinet.Unwired.Select(Describe).ToList();
+        var unwiredText = unwired.Count == 0 ? "" :
+            $"  LEDBlinky's wiring has no input codes for {JoinShort(unwired)}, so LEDBlinky can't light " +
+            (unwired.Count == 1 ? "it" : "them") + " in games yet. Give each one its key in LEDBlinky's configuration " +
+            "wizard (the key your encoder sends for it), then press Reload from disk.";
 
         if (_settings.Cabinet.Manual)
-            SetStatus(CabinetSummary, "Set up by hand: " + text + (unknown.Count > 0
-                ? $"  LEDBlinky's wiring doesn't know {string.Join(", ", unknown.Take(6))}{(unknown.Count > 6 ? "..." : "")}, so those can be coloured but may not light."
-                : ""), unknown.Count > 0 ? Warn : Good);
+            SetStatus(CabinetSummary, "Set up by hand: " + text + unwiredText, unwired.Count > 0 ? Warn : Good);
         else if (_wiring.FromWiring)
-            SetStatus(CabinetSummary, "\u2713  From your LEDBlinky wiring: " + text, Good);
+            SetStatus(CabinetSummary, "\u2713  From your LEDBlinky wiring: " + text + unwiredText, unwired.Count > 0 ? Warn : Good);
         else
             SetStatus(CabinetSummary,
                 "LEDBlinkyInputMap.xml wasn't found, so a 2-player, 6-button panel is assumed. Run LEDBlinky's configuration " +
                 "wizard on the cabinet, or set your cabinet up by hand below.", Warn);
     }
 
+    static string Describe(CabControl c)
+    {
+        var p = ControlNames.FromLabel(c.Control);
+        return p?.Kind switch
+        {
+            ControlKind.Button => $"Player {p.Player} button {p.Index}",
+            ControlKind.Start => $"Player {p.Player} Start",
+            ControlKind.Coin => $"Player {p.Player} Coin",
+            _ => c.Label
+        };
+    }
+
+    /// <summary>"Player 3 buttons 1-4, Player 4 buttons 1-4 and Configure", rather than nine separate names.</summary>
+    static string JoinShort(List<string> names)
+    {
+        var grouped = new List<string>();
+        foreach (var g in names.GroupBy(n => n.Contains(" button ") ? n[..n.IndexOf(" button ")] : n))
+        {
+            var items = g.ToList();
+            if (items.Count > 1 && items[0].Contains(" button "))
+            {
+                var nums = items.Select(i => int.Parse(i[(i.LastIndexOf(' ') + 1)..])).OrderBy(n => n).ToList();
+                bool run = nums.Zip(nums.Skip(1), (a, b) => b - a).All(d => d == 1);
+                grouped.Add($"{g.Key} buttons " + (run ? $"{nums.First()}-{nums.Last()}" : string.Join(", ", nums)));
+            }
+            else grouped.AddRange(items);
+        }
+        return grouped.Count == 1 ? grouped[0] : string.Join(", ", grouped.Take(grouped.Count - 1)) + " and " + grouped[^1];
+    }
+
     void CabinetForm_Changed(object sender, RoutedEventArgs e) => ApplyCabinetForm();
 
     void CabinetSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (PlayersValue == null || ButtonsValue == null) return;
+        // Sliders fire while the window is still being built, before the other controls exist.
+        if (PlayersValue == null || PlayerRow4 == null || Buttons4Value == null || Coin4Box == null) return;
         PlayersValue.Text = ((int)PlayersSlider.Value).ToString();
-        ButtonsValue.Text = ((int)ButtonsSlider.Value).ToString();
+        var rows = PlayerRows();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            int n = (int)rows[i].Slider.Value;
+            rows[i].Value.Text = n + (n == 1 ? " button" : " buttons");
+            rows[i].Row.Visibility = i < (int)PlayersSlider.Value ? Visibility.Visible : Visibility.Collapsed;
+        }
         ApplyCabinetForm();
     }
 
@@ -338,7 +392,7 @@ public partial class MainWindow : Window
 
     void ApplyCabinetForm()
     {
-        if (_loading || _fillingForm) return;
+        if (_loading || _fillingForm || PlayerRow4 == null) return;
         bool manual = ManualCabinetBox.IsChecked == true;
         if (manual && !_settings.Cabinet.Manual)
         {
@@ -349,13 +403,17 @@ public partial class MainWindow : Window
         if (manual)
         {
             _settings.Cabinet.Players = (int)PlayersSlider.Value;
-            _settings.Cabinet.ButtonsPerPlayer = (int)ButtonsSlider.Value;
-            _settings.Cabinet.StartButtons = StartBox.IsChecked == true;
-            _settings.Cabinet.CoinButtons = CoinBox.IsChecked == true;
+            _settings.Cabinet.PlayerList = PlayerRows().Select(r => new PlayerSpec
+            {
+                Buttons = (int)r.Slider.Value,
+                Start = r.Start.IsChecked == true,
+                Coin = r.Coin.IsChecked == true,
+            }).ToList();
             _settings.Cabinet.MenuButtons = MenuButtonsBox.Text.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
         }
         _cabinet = manual ? Cabinet.FromSpec(_settings.Cabinet, _wiring.FromWiring ? _wiring : null) : _wiring;
-        _controls.WiringCodes = _cabinet.Codes;
+        _controls.WiringCodes = _cabinet.AllCodes;
+        _controls.WiringIsAuthoritative = _wiring.FromWiring;
         CabinetForm.IsEnabled = manual;
         CabinetForm.Opacity = manual ? 1 : 0.55;
         if (!manual) FillCabinetForm();
@@ -748,9 +806,12 @@ public partial class MainWindow : Window
     {
         static int ColumnsFor(int buttons) => buttons <= 4 ? Math.Max(1, buttons) : (buttons + 1) / 2;
 
+        var unwiredSet = new HashSet<string>(_cabinet.Unwired.Select(c => c.Control), StringComparer.OrdinalIgnoreCase);
+
         CabButtonVm Make(string control, string label, double size)
         {
             bool used = colours.TryGetValue(control, out var colour);
+            bool unwired = unwiredSet.Contains(control);
             var face = used ? BrushFor(colour) : OffBrush;
             bool lit = used && !ReferenceEquals(face, OffBrush);
             return new CabButtonVm
@@ -761,11 +822,12 @@ public partial class MainWindow : Window
                 Face = face,
                 Glow = lit ? face : Brushes.Transparent,
                 GlowOpacity = lit ? 0.35 : 0,
-                Ring = used ? LineBrush : Muted,
-                Dash = used ? null : Dashed,
+                Ring = unwired ? Warn : used ? LineBrush : Muted,
+                Dash = used && !unwired ? null : Dashed,
                 ShineOpacity = lit ? 0.55 : 0.08,
                 ColourName = used ? (string.IsNullOrEmpty(colour) ? "(blank)" : colour!) : "not used",
                 Tip = control + (used ? " = " + (string.IsNullOrEmpty(colour) ? "(blank)" : colour) : "  (not used)") +
+                      (unwired ? "\nNot wired in LEDBlinky yet (no input codes), so it won't light. See the Setup tab." : "") +
                       "\nClick to paint, right-click for not used",
             };
         }
@@ -938,6 +1000,10 @@ public partial class MainWindow : Window
             if (p.Coin != null) result[p.Coin.Control] = white;
         }
         foreach (var b in _cabinet.SystemButtons) result[b.Control] = white;
+
+        // A button LEDBlinky's wiring has no codes for can't light: leave it out rather than save codes that match no LED.
+        if (_wiring.FromWiring)
+            foreach (var c in _cabinet.Unwired) result.Remove(c.Control);
         return result;
     }
 
@@ -950,9 +1016,11 @@ public partial class MainWindow : Window
         _controls.CreateDefaultLayout(target, colours);
         ForgetGroups();
         _dirty = true;
+        var left = _wiring.FromWiring ? _cabinet.Unwired.Select(Describe).ToList() : new List<string>();
+        var note = left.Count > 0 ? $" Left out {JoinShort(left)}: not wired in LEDBlinky yet." : "";
         return missing.Count == 0
-            ? $"Made a default layout for {target}."
-            : $"Made a default layout for {target}. LEDBlinky's wiring doesn't know {string.Join(", ", missing)}, so those may not light.";
+            ? $"Made a default layout for {target}.{note}"
+            : $"Made a default layout for {target}. LEDBlinky's wiring doesn't know {string.Join(", ", missing)}, so those may not light.{note}";
     }
 
     void CreateDefault_Click(object sender, RoutedEventArgs e)

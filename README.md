@@ -19,7 +19,8 @@ BatLedColours  ->  LEDBlinkyControls.xml  <-  LEDBlinky reads it  <-  BatLedBlin
 ## Use it
 
 1. **Setup:** pick your LEDBlinky folder and your RetroBat folder (or press *Find it*). If BatLedBlinky is installed the app borrows its folders on first run.
-   - **Your cabinet** is read from LEDBlinky's wiring file, `LEDBlinkyInputMap.xml` (written by LEDBlinky's configuration wizard): players, buttons, Start, Coin and menu buttons. If you don't have that file, or want it drawn differently, tick *Set my cabinet up by hand* and choose the players, buttons per player, Start/Coin and the names of your menu buttons.
+   - **Your cabinet** is read from LEDBlinky's wiring file, `LEDBlinkyInputMap.xml` (written by LEDBlinky's configuration wizard): players, buttons, Start, Coin and menu buttons. If you don't have that file, or want it drawn differently, tick *Set my cabinet up by hand* and choose the number of players, then each player's buttons, Start and Coin, and the names of your menu buttons.
+   - A button that LEDBlinky's wiring lists without input codes is still drawn (with an amber dashed ring), but LEDBlinky can't light it in games until it gets its key in LEDBlinky's configuration wizard. The Setup tab says which.
    - **Create missing default layouts** gives every system that hasn't got one a default with all your buttons and starter colours, so you never need LEDBlinky's Controls Editor.
 2. **Games:** pick a system on the left. Its games come from your RetroBat roms folder, with names from `gamelist.xml`.
 3. Pick a game, several games (Ctrl or Shift click, or *Select all*), or **Default for all games**.

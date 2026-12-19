@@ -38,7 +38,15 @@ public sealed class Cabinet
            .GroupBy(c => c.Control, StringComparer.OrdinalIgnoreCase)
            .ToDictionary(g => g.Key, g => g.First().Codes, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Every control with its codes, empty ones included (an empty value means "not wired").</summary>
+    public IReadOnlyDictionary<string, string> AllCodes =>
+        All.GroupBy(c => c.Control, StringComparer.OrdinalIgnoreCase)
+           .ToDictionary(g => g.Key, g => g.First().Codes, StringComparer.OrdinalIgnoreCase);
+
     public int ButtonCount => Players.Sum(p => p.Buttons.Count);
+
+    /// <summary>Buttons with no input codes: on the panel, but LEDBlinky can't tell which LED they are.</summary>
+    public IReadOnlyList<CabControl> Unwired => All.Where(c => c.Codes.Length == 0).ToList();
 
     /// <summary>Used when there is no input map: 2 players with 6 buttons, Start and Coin each.</summary>
     public static Cabinet Assumed()
@@ -57,11 +65,11 @@ public sealed class Cabinet
     }
 
     /// <summary>
-    /// Reads the input map. Every port with a label and input codes counts; the red, green and blue ports of one
-    /// RGB button share a label. Labels like P1B1, P2START and P1COIN become player buttons; any other labelled
-    /// port (SELECT, EXIT, PAUSE...) becomes a system button. A port with no input codes is ignored, because
-    /// LEDBlinky can't light it for a game. <paramref name="names"/> is used to name system buttons the way the
-    /// user's controls file already does.
+    /// Reads the input map. Every labelled port counts; the red, green and blue ports of one RGB button share a
+    /// label. Labels like P1B1, P2START and P1COIN become player buttons; any other labelled port (SELECT, EXIT,
+    /// PAUSE...) becomes a menu button. A button whose ports have no input codes is still part of the panel, but
+    /// LEDBlinky can't light it for a game until it gets some (<see cref="Unwired"/> lists them).
+    /// <paramref name="names"/> is used to name menu buttons the way the user's controls file already does.
     /// </summary>
     public static Cabinet Load(string? path, ControlsFile? names = null)
     {
@@ -82,7 +90,12 @@ public sealed class Cabinet
         {
             var label = ((string?)port.Attribute("label") ?? (string?)port.Attribute("name") ?? "").Trim();
             var codes = ((string?)port.Attribute("inputCodes") ?? "").Trim();
-            if (label.Length == 0 || codes.Length == 0 || seen.ContainsKey(label)) continue;
+            if (label.Length == 0) continue; // an unused port
+            if (seen.TryGetValue(label, out var had))
+            {
+                if (had.Codes.Length == 0 && codes.Length > 0) seen[label] = (label, codes);
+                continue;
+            }
             seen[label] = (label, codes);
             order.Add(label);
         }
@@ -153,12 +166,13 @@ public sealed class Cabinet
         var c = new Cabinet { FromWiring = false };
         for (int p = 1; p <= spec.Players; p++)
         {
-            var buttons = Enumerable.Range(1, spec.ButtonsPerPlayer)
+            var ps = spec.PlayerList[p - 1];
+            var buttons = Enumerable.Range(1, ps.Buttons)
                 .Select(b => new CabControl(ControlNames.Button(p, b), "B" + b, CodesFor(ControlNames.Button(p, b))))
                 .ToList();
             c.Players.Add(new CabPlayer(p, buttons,
-                spec.StartButtons ? new CabControl(ControlNames.Start(p), "START", CodesFor(ControlNames.Start(p))) : null,
-                spec.CoinButtons ? new CabControl(ControlNames.Coin(p), "COIN", CodesFor(ControlNames.Coin(p))) : null));
+                ps.Start ? new CabControl(ControlNames.Start(p), "START", CodesFor(ControlNames.Start(p))) : null,
+                ps.Coin ? new CabControl(ControlNames.Coin(p), "COIN", CodesFor(ControlNames.Coin(p))) : null));
         }
 
         foreach (var name in spec.MenuButtons)
@@ -176,7 +190,7 @@ public sealed class Cabinet
     }
 
     /// <summary>Trackballs, spinners and the like have a word for a code, not a key. They aren't buttons.</summary>
-    static bool IsAnalog(string codes) => !codes.Contains("CODE_", StringComparison.OrdinalIgnoreCase);
+    static bool IsAnalog(string codes) => codes.Length > 0 && !codes.Contains("CODE_", StringComparison.OrdinalIgnoreCase);
 
     static string Pretty(string label) =>
         label.Length <= 3 ? label.ToUpperInvariant() : char.ToUpperInvariant(label[0]) + label[1..].ToLowerInvariant();
@@ -189,7 +203,8 @@ public sealed class Cabinet
     static string SystemControlName(string label, string codes, ControlsFile? names)
     {
         var key = InputCodes.FirstKey(codes);
-        if (names != null && key != null)
+        if (key == null) return "UI_" + Regex.Replace(label.ToUpperInvariant(), "[^A-Z0-9]+", "_").Trim('_');
+        if (names != null)
         {
             var found = names.NameForCode(key);
             if (found != null) return found;
@@ -207,36 +222,59 @@ public sealed class CabinetSpec
 {
     public bool Manual { get; set; }
     public int Players { get; set; } = 2;
-    public int ButtonsPerPlayer { get; set; } = 6;
-    public bool StartButtons { get; set; } = true;
-    public bool CoinButtons { get; set; } = true;
+
+    /// <summary>Always four entries, one per possible player; only the first <see cref="Players"/> are used.</summary>
+    public List<PlayerSpec> PlayerList { get; set; } = DefaultPlayers();
+
     public List<string> MenuButtons { get; set; } = new();
 
     public const int MaxPlayers = 4;
     public const int MaxButtons = 12;
     public const int MaxMenuButtons = 12;
 
-    public CabinetSpec Clamped() => new()
+    static List<PlayerSpec> DefaultPlayers() => Enumerable.Range(0, MaxPlayers).Select(_ => new PlayerSpec()).ToList();
+
+    public CabinetSpec Clamped()
     {
-        Manual = Manual,
-        Players = Math.Clamp(Players, 1, MaxPlayers),
-        ButtonsPerPlayer = Math.Clamp(ButtonsPerPlayer, 1, MaxButtons),
-        StartButtons = StartButtons,
-        CoinButtons = CoinButtons,
-        MenuButtons = MenuButtons.Select(m => m.Trim()).Where(m => m.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxMenuButtons).ToList(),
-    };
+        var players = (PlayerList ?? new List<PlayerSpec>()).Take(MaxPlayers)
+            .Select(p => new PlayerSpec { Buttons = Math.Clamp(p.Buttons, 1, MaxButtons), Start = p.Start, Coin = p.Coin })
+            .ToList();
+        while (players.Count < MaxPlayers) players.Add(new PlayerSpec());
+        return new CabinetSpec
+        {
+            Manual = Manual,
+            Players = Math.Clamp(Players, 1, MaxPlayers),
+            PlayerList = players,
+            MenuButtons = (MenuButtons ?? new List<string>()).Select(m => m.Trim()).Where(m => m.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxMenuButtons).ToList(),
+        };
+    }
 
     /// <summary>A starting point taken from a cabinet (usually the one read from the input map).</summary>
-    public static CabinetSpec From(Cabinet c) => new()
+    public static CabinetSpec From(Cabinet c)
     {
-        Manual = false,
-        Players = Math.Clamp(c.Players.Count == 0 ? 2 : c.Players.Max(p => p.Number), 1, MaxPlayers),
-        ButtonsPerPlayer = Math.Clamp(c.Players.Count == 0 ? 6 : c.Players.Max(p => p.Buttons.Count), 1, MaxButtons),
-        StartButtons = c.Players.Count == 0 || c.Players.Any(p => p.Start != null),
-        CoinButtons = c.Players.Count == 0 || c.Players.Any(p => p.Coin != null),
-        MenuButtons = c.SystemButtons.Select(b => b.Label).ToList(),
-    };
+        var spec = new CabinetSpec
+        {
+            Manual = false,
+            Players = Math.Clamp(c.Players.Count == 0 ? 2 : c.Players.Max(p => p.Number), 1, MaxPlayers),
+            MenuButtons = c.SystemButtons.Select(b => b.Label).ToList(),
+        };
+        foreach (var p in c.Players.Where(p => p.Number is >= 1 and <= MaxPlayers))
+            spec.PlayerList[p.Number - 1] = new PlayerSpec
+            {
+                Buttons = Math.Clamp(p.Buttons.Count, 1, MaxButtons),
+                Start = p.Start != null,
+                Coin = p.Coin != null,
+            };
+        return spec;
+    }
+}
+
+public sealed class PlayerSpec
+{
+    public int Buttons { get; set; } = 6;
+    public bool Start { get; set; } = true;
+    public bool Coin { get; set; } = true;
 }
 
 public enum ControlKind { Button, Start, Coin }
