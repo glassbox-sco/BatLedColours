@@ -1,0 +1,1009 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using BatLedColours.Core;
+using Microsoft.Win32;
+
+namespace BatLedColours;
+
+// ====================================================================== view models
+
+public sealed class SystemItem
+{
+    public string Title { get; init; } = "";
+    public string Subtitle { get; init; } = "";
+    public string System { get; init; } = "";
+    public string SentAs { get; init; } = "";
+    public string TargetEmu { get; init; } = "";
+    public string? Folder { get; init; }
+}
+
+public sealed class GameItem : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Rom { get; init; } = "";
+    public string DisplayName { get; init; } = "";
+    public bool IsDefault { get; init; }
+    public bool OnlyInLedBlinky { get; init; }
+
+    public bool HasOwn { get; private set; }
+    public string Title => IsDefault ? "\u2605  Default for all games" : DisplayName;
+    public string Subtitle { get; private set; } = "";
+    public Brush TitleBrush => IsDefault ? MainWindow.AccentBrush : MainWindow.TextBrush;
+    public Brush[] Preview { get; private set; } = Array.Empty<Brush>();
+
+    public void Update(bool hasOwn, string source, Brush[] preview)
+    {
+        HasOwn = hasOwn;
+        Preview = preview;
+        if (IsDefault) Subtitle = "Used by every game without its own colours";
+        else
+        {
+            var rom = string.Equals(Rom, DisplayName, StringComparison.OrdinalIgnoreCase) ? "" : Rom + "  \u00b7  ";
+            Subtitle = rom + source + (OnlyInLedBlinky ? "  \u00b7  not in your roms folder" : "");
+        }
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Preview)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Subtitle)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasOwn)));
+    }
+}
+
+public sealed class CabButtonVm
+{
+    public string Control { get; init; } = "";
+    public string Label { get; init; } = "";
+    public double Size { get; init; } = 58;
+    public Brush Face { get; init; } = Brushes.Black;
+    public Brush Glow { get; init; } = Brushes.Transparent;
+    public double GlowOpacity { get; init; }
+    public Brush Ring { get; init; } = Brushes.Transparent;
+    public DoubleCollection? Dash { get; init; }
+    public double ShineOpacity { get; init; }
+    public string ColourName { get; init; } = "";
+    public string Tip { get; init; } = "";
+}
+
+public sealed class PaletteRow
+{
+    public string Name { get; init; } = "";
+    public Brush Brush { get; init; } = Brushes.Black;
+    public string Values { get; init; } = "";
+}
+
+// ====================================================================== window
+
+public partial class MainWindow : Window
+{
+    const string AppTitle = "BatLedColours";
+
+    internal static readonly Brush Good = MakeBrush("#4ADE80");
+    internal static readonly Brush Bad = MakeBrush("#F87171");
+    internal static readonly Brush Warn = MakeBrush("#FBBF24");
+    internal static readonly Brush Muted = MakeBrush("#8B93A7");
+    internal static readonly Brush AccentBrush = MakeBrush("#2BB7F5");
+    internal static readonly Brush TextBrush = MakeBrush("#E8ECF5");
+    internal static readonly Brush LineBrush = MakeBrush("#2B3247");
+    static readonly Brush OffBrush = MakeBrush("#1A1F2B");
+    static readonly Brush UnknownBrush = MakeBrush("#6B7280");
+    static readonly DoubleCollection Dashed = MakeDash();
+
+    readonly AppSettings _settings = AppSettings.Load();
+    readonly DispatcherTimer _pathTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+
+    ControlsFile _controls = ControlsFile.NewEmpty();
+    bool _controlsExists;
+    string? _controlsError;
+    ColourPalette _palette = ColourPalette.BuiltIn();
+    ColorsIni _colorsIni = new();
+    EmulatorNames _names = new();
+
+    List<GameItem> _games = new();
+    SystemItem? _system;
+    string? _currentColour;
+    Dictionary<string, string>? _clipboard;
+    bool _dirty;
+    bool _loading = true;
+
+    // The current system's groups, read once and thrown away whenever something changes (big MAME lists are slow to scan).
+    Dictionary<string, Dictionary<string, string>>? _groupsCache;
+    string? _defaultCache;
+    readonly Dictionary<string, Brush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
+
+    static Brush MakeBrush(string hex)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        brush.Freeze();
+        return brush;
+    }
+
+    static DoubleCollection MakeDash()
+    {
+        var d = new DoubleCollection { 2, 2 };
+        d.Freeze();
+        return d;
+    }
+
+    string LedBlinkyFolder => Detector.ResolveLedBlinkyFolder(LedBlinkyBox.Text);
+    string RetroBatPath => RetroBatBox.Text.Trim().Trim('"');
+    string ControlsPath => LedBlinkyFolder.Length == 0 ? "" : Path.Combine(LedBlinkyFolder, ControlsFile.FileName);
+    string PalettePath => LedBlinkyFolder.Length == 0 ? "" : Path.Combine(LedBlinkyFolder, ColourPalette.FileName);
+
+    string RomsFolder
+    {
+        get
+        {
+            var custom = RomsBox.Text.Trim().Trim('"');
+            if (custom.Length > 0) return custom;
+            return RetroBatPath.Length == 0 ? "" : GameScanner.RomsFolder(RetroBatPath, _names);
+        }
+    }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        InitAbout();
+
+        ImportBatLedBlinkyPaths();
+        LedBlinkyBox.Text = _settings.LedBlinkyFolder;
+        RetroBatBox.Text = _settings.RetroBatPath;
+        RomsBox.Text = _settings.RomsFolder;
+        MameBox.IsChecked = _settings.MameGamesUnderMame;
+
+        if (string.IsNullOrWhiteSpace(LedBlinkyBox.Text)) LedBlinkyBox.Text = Detector.FindLedBlinky() ?? "";
+        if (string.IsNullOrWhiteSpace(RetroBatBox.Text)) RetroBatBox.Text = Detector.FindRetroBat() ?? "";
+
+        _pathTimer.Tick += (_, _) =>
+        {
+            _pathTimer.Stop();
+            LoadEverything(keepSystem: true);
+        };
+
+        Closing += OnClosing;
+
+        _loading = false;
+        LoadEverything(keepSystem: false);
+    }
+
+    /// <summary>First run: borrow the folders already chosen in BatLedBlinky, if it's installed.</summary>
+    void ImportBatLedBlinkyPaths()
+    {
+        if (!string.IsNullOrWhiteSpace(_settings.LedBlinkyFolder) || !string.IsNullOrWhiteSpace(_settings.RetroBatPath)) return;
+        try
+        {
+            var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "BatLedBlinky", "settings.json");
+            if (!File.Exists(file)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            if (doc.RootElement.TryGetProperty("RetroBatPath", out var rb) && rb.ValueKind == JsonValueKind.String)
+                _settings.RetroBatPath = rb.GetString() ?? "";
+            if (doc.RootElement.TryGetProperty("LedBlinkyExe", out var lb) && lb.ValueKind == JsonValueKind.String)
+                _settings.LedBlinkyFolder = Detector.ResolveLedBlinkyFolder(lb.GetString());
+        }
+        catch { /* only a convenience */ }
+    }
+
+    // ------------------------------------------------------------------ loading
+
+    void SaveSettings()
+    {
+        _settings.LedBlinkyFolder = LedBlinkyFolder;
+        _settings.RetroBatPath = RetroBatPath;
+        _settings.RomsFolder = RomsBox.Text.Trim().Trim('"');
+        _settings.MameGamesUnderMame = MameBox.IsChecked == true;
+        if (_system != null) _settings.LastSystem = _system.Title;
+        _settings.Save();
+    }
+
+    static void SetStatus(TextBlock target, string text, Brush brush)
+    {
+        target.Text = text;
+        target.Foreground = brush;
+    }
+
+    void LoadEverything(bool keepSystem)
+    {
+        if (!_dirty) LoadControls();
+        LoadSideFiles();
+        RefreshSetupStatus();
+        RefreshPalette();
+        BuildSystems(keepSystem ? _system?.Title : _settings.LastSystem);
+        UpdateSaveState();
+    }
+
+    void LoadControls()
+    {
+        ForgetGroups();
+        _controlsError = null;
+        _controlsExists = false;
+        _controls = ControlsFile.NewEmpty();
+        var path = ControlsPath;
+        if (path.Length == 0 || !File.Exists(path)) return;
+        try
+        {
+            _controls = ControlsFile.Load(path);
+            _controlsExists = true;
+        }
+        catch (Exception ex)
+        {
+            _controlsError = ex.Message;
+            _controls = ControlsFile.NewEmpty();
+        }
+    }
+
+    void LoadSideFiles()
+    {
+        _palette = ColourPalette.Load(PalettePath);
+        _colorsIni = ColorsIni.Load(LedBlinkyFolder.Length == 0 ? null : Path.Combine(LedBlinkyFolder, ColorsIni.FileName));
+        _names = EmulatorNames.Load(Detector.LooksLikeRetroBat(RetroBatPath) ? RetroBatPath : null);
+    }
+
+    void RefreshSetupStatus()
+    {
+        var lb = LedBlinkyFolder;
+        if (lb.Length == 0) SetStatus(LedBlinkyStatus, "Choose your LEDBlinky folder, or press Find it.", Muted);
+        else if (!Directory.Exists(lb)) SetStatus(LedBlinkyStatus, "\u2717  That folder doesn't exist.", Bad);
+        else if (Detector.LooksLikeLedBlinky(lb)) SetStatus(LedBlinkyStatus, "\u2713  Found LEDBlinky", Good);
+        else SetStatus(LedBlinkyStatus, "\u2717  No LEDBlinky.exe in that folder.", Bad);
+
+        if (_controlsError != null)
+            SetStatus(ControlsStatus, "\u2717  LEDBlinkyControls.xml couldn't be read, so nothing will be saved: " + _controlsError, Bad);
+        else if (_controlsExists)
+        {
+            int games = _controls.EmulatorNames.Sum(e => _controls.GroupNames(e).Count);
+            SetStatus(ControlsStatus,
+                $"\u2713  LEDBlinkyControls.xml: {_controls.EmulatorNames.Count} emulators, {games} games or defaults set up", Good);
+        }
+        else if (Directory.Exists(lb))
+            SetStatus(ControlsStatus, "No LEDBlinkyControls.xml yet. It will be created the first time you save.", Warn);
+        else SetStatus(ControlsStatus, "", Muted);
+
+        SetStatus(PaletteStatus, _palette.FromFile
+            ? $"\u2713  Color-RGB.ini: {_palette.Colours.Count} colours" + (_colorsIni.Count > 0 ? $"   \u00b7   Colors.ini: {_colorsIni.Count} MAME games" : "")
+            : "Color-RGB.ini not found, so LEDBlinky's usual colour names are shown.", _palette.FromFile ? Good : Warn);
+
+        var rb = RetroBatPath;
+        if (rb.Length == 0) SetStatus(RetroBatStatus, "Choose your RetroBat folder, or press Find it.", Muted);
+        else if (Detector.LooksLikeRetroBat(rb)) SetStatus(RetroBatStatus, "\u2713  Found RetroBat", Good);
+        else SetStatus(RetroBatStatus, "\u2717  That doesn't look like RetroBat (no 'emulationstation' folder inside).", Bad);
+
+        SetStatus(NamesStatus, _names.Source != null
+            ? "\u2713  Using the emulator names from your BatLedBlinky setup"
+            : "BatLedBlinky's hooks aren't installed in this RetroBat, so its default emulator names are used.",
+            _names.Source != null ? Good : Muted);
+
+        var roms = RomsFolder;
+        if (roms.Length == 0) SetStatus(RomsStatus, "", Muted);
+        else if (Directory.Exists(roms)) SetStatus(RomsStatus, "\u2713  Reading games from " + roms, Good);
+        else SetStatus(RomsStatus, "\u2717  No roms folder at " + roms, Bad);
+    }
+
+    // ------------------------------------------------------------------ colours
+
+    Brush BrushFor(string? colour)
+    {
+        if (string.IsNullOrWhiteSpace(colour)) return OffBrush;
+        if (_brushCache.TryGetValue(colour, out var cached)) return cached;
+        var made = MakeColourBrush(colour);
+        _brushCache[colour] = made;
+        return made;
+    }
+
+    Brush MakeColourBrush(string colour)
+    {
+        var c = _palette.Find(colour);
+        if (c != null)
+        {
+            if (c.IsOff) return OffBrush;
+            var (r, g, b) = c.ToScreen();
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+        if (int.TryParse(colour, out var level)) // a plain intensity, for single-colour LEDs
+        {
+            var v = (byte)Math.Clamp(level * 255 / LedColour.Max, 0, 255);
+            var brush = new SolidColorBrush(Color.FromRgb(v, v, v));
+            brush.Freeze();
+            return brush;
+        }
+        return UnknownBrush;
+    }
+
+    void RefreshPalette()
+    {
+        _brushCache.Clear();
+        PaletteList.ItemsSource = _palette.Colours.Select(c => new PaletteRow
+        {
+            Name = c.Name,
+            Brush = c.IsOff ? OffBrush : BrushFor(c.Name),
+            Values = $"{c.R,2}, {c.G,2}, {c.B,2}"
+        }).ToList();
+        PaletteSource.Text = _palette.FromFile
+            ? "From " + PalettePath
+            : "Color-RGB.ini wasn't found, so these are LEDBlinky's usual colour names.";
+
+        if (_currentColour == null || _palette.Find(_currentColour) == null)
+            _currentColour = _palette.Colours.FirstOrDefault(c => !c.IsOff)?.Name ?? _palette.Colours.FirstOrDefault()?.Name;
+
+        PalettePanel.Children.Clear();
+        foreach (var c in _palette.Colours)
+        {
+            var rb = new RadioButton
+            {
+                Content = c.Name,
+                GroupName = "Palette",
+                Tag = c.IsOff ? OffBrush : BrushFor(c.Name),
+                Style = (Style)FindResource("SwatchButton"),
+                IsChecked = string.Equals(c.Name, _currentColour, StringComparison.OrdinalIgnoreCase),
+            };
+            rb.Checked += (_, _) => _currentColour = c.Name;
+            PalettePanel.Children.Add(rb);
+        }
+    }
+
+    // ------------------------------------------------------------------ systems and games
+
+    string TargetFor(string sentAs) =>
+        MameBox.IsChecked == true && EmulatorNames.IsMameFamily(sentAs) ? "MAME" : sentAs;
+
+    static bool IsMame(string emu) => emu.Equals("MAME", StringComparison.OrdinalIgnoreCase);
+
+    void BuildSystems(string? select)
+    {
+        var items = new List<SystemItem>();
+        var roms = RomsFolder;
+        if (roms.Length > 0 && Directory.Exists(roms))
+        {
+            foreach (var s in GameScanner.ListSystems(roms, _names))
+            {
+                if (string.IsNullOrWhiteSpace(s.EmulatorName)) continue;
+                var target = TargetFor(s.EmulatorName);
+                var sub = string.Equals(s.System, target, StringComparison.OrdinalIgnoreCase)
+                    ? "LEDBlinky: " + target
+                    : "LEDBlinky: " + target + (string.Equals(s.EmulatorName, target, StringComparison.Ordinal) ? "" : "  (sent as " + s.EmulatorName + ")");
+                items.Add(new SystemItem { Title = s.System, Subtitle = sub, System = s.System, SentAs = s.EmulatorName, TargetEmu = target, Folder = s.Folder });
+            }
+        }
+
+        // Emulators LEDBlinky already knows about that no roms folder covers, so their games can still be changed.
+        foreach (var emu in _controls.EmulatorNames)
+        {
+            if (items.Any(i => string.Equals(i.TargetEmu, emu, StringComparison.OrdinalIgnoreCase))) continue;
+            items.Add(new SystemItem { Title = emu, Subtitle = "In LEDBlinky only", System = emu, SentAs = emu, TargetEmu = emu });
+        }
+
+        SystemsList.ItemsSource = items;
+        var pick = items.FirstOrDefault(i => string.Equals(i.Title, select, StringComparison.OrdinalIgnoreCase)) ?? items.FirstOrDefault();
+        if (pick != null) SystemsList.SelectedItem = pick;
+        else
+        {
+            _system = null;
+            _games = new();
+            ApplyGameFilter();
+            GamesTitle.Text = "Games";
+            GamesSubtitle.Text = "Set up your folders on the Setup tab first.";
+        }
+    }
+
+    void SystemsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _system = SystemsList.SelectedItem as SystemItem;
+        LoadGames();
+    }
+
+    void LoadGames()
+    {
+        _games = new List<GameItem>();
+        if (_system == null)
+        {
+            ApplyGameFilter();
+            return;
+        }
+
+        var target = _system.TargetEmu;
+        ForgetGroups();
+        var groups = Groups();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        _games.Add(new GameItem { Rom = DefaultGroup(target), DisplayName = "Default", IsDefault = true });
+
+        if (_system.Folder != null)
+        {
+            foreach (var g in GameScanner.ListGames(_system.Folder))
+            {
+                if (!seen.Add(g.Rom) || ControlsFile.IsDefaultName(g.Rom)) continue;
+                _games.Add(new GameItem { Rom = g.Rom, DisplayName = g.DisplayName });
+            }
+        }
+
+        foreach (var name in groups.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+        {
+            if (ControlsFile.IsDefaultName(name) || !seen.Add(name)) continue;
+            _games.Add(new GameItem { Rom = name, DisplayName = name, OnlyInLedBlinky = true });
+        }
+
+        foreach (var g in _games) RefreshGame(g);
+
+        GamesTitle.Text = _system.Title;
+        int own = _games.Count(g => g.HasOwn && !g.IsDefault);
+        GamesSubtitle.Text = $"{_games.Count - 1} games, {own} with their own colours";
+        ApplyGameFilter();
+        if (GamesList.Items.Count > 0) GamesList.SelectedIndex = 0;
+    }
+
+    string DefaultGroup(string target) => _controls.DefaultGroupName(target) ?? ControlsFile.NewDefaultGroupName;
+
+    Dictionary<string, Dictionary<string, string>> Groups()
+    {
+        if (_groupsCache == null)
+        {
+            _groupsCache = _system == null
+                ? new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+                : _controls.AllGroups(_system.TargetEmu);
+            _defaultCache = _groupsCache.Keys.FirstOrDefault(ControlsFile.IsDefaultName);
+        }
+        return _groupsCache;
+    }
+
+    void ForgetGroups()
+    {
+        _groupsCache = null;
+        _defaultCache = null;
+    }
+
+    /// <summary>The colours LEDBlinky will use for a game, and where they come from.</summary>
+    Dictionary<string, string> Effective(GameItem g, out bool own, out string source)
+    {
+        var target = _system!.TargetEmu;
+        var groups = Groups();
+        var defName = _defaultCache;
+
+        if (g.IsDefault)
+        {
+            own = defName != null;
+            source = own ? "default" : "none";
+            if (defName == null) return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            return new Dictionary<string, string>(groups[defName], StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (groups.TryGetValue(g.Rom, out var mine))
+        {
+            own = true;
+            source = "Own colours";
+            return new Dictionary<string, string>(mine, StringComparer.OrdinalIgnoreCase);
+        }
+
+        own = false;
+        if (IsMame(target) && _colorsIni.For(g.Rom) is { } ini)
+        {
+            source = "Original cabinet colours (Colors.ini)";
+            return ini;
+        }
+        if (defName != null && groups.TryGetValue(defName, out var def))
+        {
+            source = "Uses the default";
+            return new Dictionary<string, string>(def, StringComparer.OrdinalIgnoreCase);
+        }
+        source = "No colours yet";
+        return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    void RefreshGame(GameItem g)
+    {
+        var colours = Effective(g, out var own, out var source);
+        var preview = Layout.PlayerControls(1).Take(Layout.ButtonsPerPlayer)
+            .Concat(new[] { "P1_START", "P1_COIN" })
+            .Select(c => colours.TryGetValue(c, out var v) ? BrushFor(v) : OffBrush)
+            .ToArray();
+        g.Update(own, source, preview);
+    }
+
+    void ApplyGameFilter()
+    {
+        IEnumerable<GameItem> list = _games;
+        var q = SearchBox.Text.Trim();
+        if (q.Length > 0)
+            list = list.Where(g => g.IsDefault ||
+                                   g.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                                   g.Rom.Contains(q, StringComparison.OrdinalIgnoreCase));
+        if (OwnOnlyBox.IsChecked == true) list = list.Where(g => g.IsDefault || g.HasOwn);
+        GamesList.ItemsSource = list.ToList();
+    }
+
+    void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyGameFilter();
+    void OwnOnly_Changed(object sender, RoutedEventArgs e) => ApplyGameFilter();
+
+    void SelectAll_Click(object sender, RoutedEventArgs e)
+    {
+        GamesList.SelectAll();
+        // "Select all" means all the games: leave the default out so one paint doesn't change both.
+        var def = GamesList.Items.OfType<GameItem>().FirstOrDefault(g => g.IsDefault);
+        if (def != null) GamesList.SelectedItems.Remove(def);
+    }
+
+    List<GameItem> Selected => GamesList.SelectedItems.OfType<GameItem>().ToList();
+
+    void GamesList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowEditor();
+
+    // ------------------------------------------------------------------ the editor
+
+    void ShowEditor()
+    {
+        var sel = Selected;
+        bool any = sel.Count > 0 && _system != null && _controlsError == null;
+        PanelArea.IsEnabled = any;
+        ActionsPanel.IsEnabled = any;
+        PasteButton.IsEnabled = any && _clipboard != null;
+        UseDefaultButton.IsEnabled = any && sel.Any(g => !g.IsDefault && g.HasOwn);
+        WarningBox.Visibility = Visibility.Collapsed;
+
+        if (_controlsError != null)
+        {
+            EditorTitle.Text = "LEDBlinkyControls.xml couldn't be read";
+            EditorSubtitle.Text = "Nothing can be changed until it is fixed. See the Setup tab.";
+        }
+
+        if (!any)
+        {
+            if (_controlsError == null)
+            {
+                EditorTitle.Text = "Nothing selected";
+                EditorSubtitle.Text = "Pick one game, several games, or the default for a whole system.";
+            }
+            ShowButtons(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+            return;
+        }
+
+        var first = sel[0];
+        var colours = Effective(first, out _, out var source);
+        var target = _system!.TargetEmu;
+
+        if (sel.Count == 1)
+        {
+            EditorTitle.Text = first.IsDefault ? $"Default for {_system.Title}" : first.DisplayName;
+            EditorSubtitle.Text = first.IsDefault
+                ? $"Every {_system.Title} game without its own colours uses these. Saved under \"{target}\" in LEDBlinky."
+                : $"{first.Rom}  \u00b7  {Describe(source)}";
+        }
+        else
+        {
+            EditorTitle.Text = $"{sel.Count} games selected";
+            EditorSubtitle.Text = $"Showing {first.DisplayName}. Anything you paint changes all {sel.Count} games.";
+        }
+
+        if (!IsMame(target) && _controls.NeedsDefaultLayout(target))
+        {
+            WarningText.Text =
+                $"LEDBlinky has no default layout for \"{target}\" yet, so it may not know which LED each button is " +
+                "for these games. Set up the default once in LEDBlinky's Controls Editor (with its input codes), then " +
+                "colour your games here: each new game copies that default.";
+            WarningBox.Visibility = Visibility.Visible;
+        }
+
+        ShowButtons(colours);
+    }
+
+    static string Describe(string source) => source switch
+    {
+        "Own colours" => "Has its own colours",
+        "Uses the default" => "Uses the system default until you paint it",
+        "No colours yet" => "No colours yet: LEDBlinky won't light anything for it until you paint it or set a default",
+        _ => source
+    };
+
+    void ShowButtons(Dictionary<string, string> colours)
+    {
+        CabButtonVm Make(string control, string label, double size)
+        {
+            bool used = colours.TryGetValue(control, out var colour);
+            var face = used ? BrushFor(colour) : OffBrush;
+            bool lit = used && !ReferenceEquals(face, OffBrush);
+            return new CabButtonVm
+            {
+                Control = control,
+                Label = label,
+                Size = size,
+                Face = face,
+                Glow = lit ? face : Brushes.Transparent,
+                GlowOpacity = lit ? 0.35 : 0,
+                Ring = used ? LineBrush : Muted,
+                Dash = used ? null : Dashed,
+                ShineOpacity = lit ? 0.55 : 0.08,
+                ColourName = used ? (string.IsNullOrEmpty(colour) ? "(blank)" : colour!) : "not used",
+                Tip = control + (used ? " = " + (string.IsNullOrEmpty(colour) ? "(blank)" : colour) : "  (not used)") +
+                      "\nClick to paint, right-click for not used",
+            };
+        }
+
+        P1Start.ItemsSource = new[] { Make("P1_START", "START", 40), Make("P1_COIN", "COIN", 40) };
+        P2Start.ItemsSource = new[] { Make("P2_START", "START", 40), Make("P2_COIN", "COIN", 40) };
+        P1Buttons.ItemsSource = Enumerable.Range(1, Layout.ButtonsPerPlayer).Select(b => Make($"P1_BUTTON{b}", "B" + b, 58)).ToList();
+        P2Buttons.ItemsSource = Enumerable.Range(1, Layout.ButtonsPerPlayer).Select(b => Make($"P2_BUTTON{b}", "B" + b, 58)).ToList();
+
+        var standard = new HashSet<string>(Layout.Standard, StringComparer.OrdinalIgnoreCase);
+        var extras = colours.Keys.Where(k => !standard.Contains(k)).OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .Select(k => Make(k, k, 40)).ToList();
+        ExtraButtons.ItemsSource = extras;
+        ExtraArea.Visibility = extras.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Changes every selected game. <paramref name="change"/> gets a game's current colours and returns what to set
+    /// (null = not used). A game without its own colours first gets a full copy of what it shows now, so the
+    /// buttons you didn't touch keep the colours they had.
+    /// </summary>
+    void ApplyToSelected(Func<Dictionary<string, string>, Dictionary<string, string?>> change)
+    {
+        if (_system == null || _controlsError != null) return;
+        var target = _system.TargetEmu;
+        var sel = Selected;
+        if (sel.Count == 0) return;
+
+        foreach (var g in sel)
+        {
+            var current = Effective(g, out var own, out _);
+            var changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            if (!own)
+                foreach (var (k, v) in current) changes[k] = v;
+            foreach (var (k, v) in change(current)) changes[k] = v;
+            if (changes.Count == 0) continue;
+
+            var group = g.IsDefault ? DefaultGroup(target) : g.Rom;
+            _controls.SetColours(target, group, changes, g.IsDefault ? null : g.DisplayName);
+            ForgetGroups();
+        }
+
+        AfterChange(sel.Any(g => g.IsDefault));
+    }
+
+    void AfterChange(bool defaultChanged)
+    {
+        _dirty = true;
+        ForgetGroups();
+        // A change to the default shows up in every game that uses it, so redraw them all; otherwise just the selection.
+        foreach (var g in defaultChanged ? _games : Selected) RefreshGame(g);
+        if (_system != null)
+            GamesSubtitle.Text = $"{_games.Count - 1} games, {_games.Count(g => g.HasOwn && !g.IsDefault)} with their own colours";
+        ShowEditor();
+        UpdateSaveState();
+    }
+
+    void CabButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: CabButtonVm vm } || _currentColour == null) return;
+        var colour = _currentColour;
+        ApplyToSelected(_ => new Dictionary<string, string?> { [vm.Control] = colour });
+        Footer($"{vm.Control} set to {colour}");
+    }
+
+    void CabButton_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: CabButtonVm vm }) return;
+        e.Handled = true;
+        ApplyToSelected(_ => new Dictionary<string, string?> { [vm.Control] = null });
+        Footer($"{vm.Control} marked as not used");
+    }
+
+    void PaintAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentColour == null) return;
+        var colour = _currentColour;
+        ApplyToSelected(_ =>
+        {
+            var d = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            for (int p = 1; p <= 2; p++)
+                for (int b = 1; b <= Layout.ButtonsPerPlayer; b++) d[$"P{p}_BUTTON{b}"] = colour;
+            return d;
+        });
+        Footer("All 12 buttons set to " + colour);
+    }
+
+    void MirrorP1_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyToSelected(current =>
+        {
+            var d = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p2 in current.Keys.Where(k => k.StartsWith("P2_", StringComparison.OrdinalIgnoreCase)))
+            {
+                var p1 = Layout.MirrorName(p2, 1)!;
+                if (!current.ContainsKey(p1)) d[p2] = null;
+            }
+            foreach (var (k, v) in current.Where(kv => kv.Key.StartsWith("P1_", StringComparison.OrdinalIgnoreCase)))
+                d[Layout.MirrorName(k, 2)!] = v;
+            return d;
+        });
+        Footer("Player 2 now matches Player 1");
+    }
+
+    void CopyLayout_Click(object sender, RoutedEventArgs e)
+    {
+        var first = Selected.FirstOrDefault();
+        if (first == null || _system == null) return;
+        _clipboard = Effective(first, out _, out _);
+        PasteButton.IsEnabled = true;
+        Footer($"Copied the layout of {(first.IsDefault ? "the default" : first.DisplayName)}. Select other games and press Paste layout.");
+    }
+
+    void PasteLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (_clipboard == null) return;
+        var layout = _clipboard;
+        ApplyToSelected(current =>
+        {
+            var d = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var k in current.Keys) d[k] = null;
+            foreach (var (k, v) in layout) d[k] = v;
+            return d;
+        });
+        Footer($"Pasted the layout onto {Selected.Count} game(s)");
+    }
+
+    void UseDefault_Click(object sender, RoutedEventArgs e)
+    {
+        if (_system == null) return;
+        var games = Selected.Where(g => !g.IsDefault && g.HasOwn).ToList();
+        if (games.Count == 0) return;
+        if (games.Count > 1 && MessageBox.Show(
+                $"Remove the own colours of {games.Count} games, so they use the default again?",
+                AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        foreach (var g in games) _controls.RemoveGroup(_system.TargetEmu, g.Rom);
+        AfterChange(false);
+        Footer($"{games.Count} game(s) back on the default");
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    void UpdateSaveState()
+    {
+        SaveButton.IsEnabled = _dirty && _controlsError == null;
+        DiscardButton.IsEnabled = _dirty;
+
+        if (_controlsError != null)
+        {
+            StatusPillText.Text = "Controls file unreadable";
+            StatusPillText.Foreground = Bad;
+        }
+        else if (!Directory.Exists(LedBlinkyFolder))
+        {
+            StatusPillText.Text = "LEDBlinky not found";
+            StatusPillText.Foreground = Bad;
+        }
+        else if (_dirty)
+        {
+            StatusPillText.Text = "Unsaved changes";
+            StatusPillText.Foreground = Warn;
+        }
+        else
+        {
+            StatusPillText.Text = "All saved";
+            StatusPillText.Foreground = Good;
+        }
+    }
+
+    bool SaveNow()
+    {
+        if (_controlsError != null) return false;
+        var folder = LedBlinkyFolder;
+        if (folder.Length == 0 || !Directory.Exists(folder))
+        {
+            Info("Choose your LEDBlinky folder on the Setup tab first.");
+            Tabs.SelectedIndex = 1;
+            return false;
+        }
+
+        try
+        {
+            var backup = _controls.Save(ControlsPath, AppSettings.BackupDir);
+            _controlsExists = true;
+            _dirty = false;
+            UpdateSaveState();
+            RefreshSetupStatus();
+            Footer(backup == null
+                ? "Saved. LEDBlinkyControls.xml was created."
+                : "Saved. The previous version is in the backups folder: " + Path.GetFileName(backup));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Couldn't save LEDBlinkyControls.xml:\n\n" + ex.Message +
+                            "\n\nIf LEDBlinky's Controls Editor is open, close it and try again.",
+                AppTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    void Save_Click(object sender, RoutedEventArgs e) => SaveNow();
+
+    void Discard_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_dirty) return;
+        if (MessageBox.Show("Throw away the changes you haven't saved?", AppTitle,
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _dirty = false;
+        LoadEverything(keepSystem: true);
+        Footer("Changes discarded");
+    }
+
+    void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (_dirty)
+        {
+            var answer = MessageBox.Show("Save your colour changes to LEDBlinky before closing?", AppTitle,
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel || (answer == MessageBoxResult.Yes && !SaveNow()))
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
+        SaveSettings();
+    }
+
+    // ------------------------------------------------------------------ setup tab
+
+    void PathBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        _pathTimer.Stop();
+        _pathTimer.Start();
+        if (_dirty && ReferenceEquals(sender, LedBlinkyBox))
+            Footer("You have unsaved changes: save or discard them before switching LEDBlinky folders.");
+    }
+
+    void BrowseLedBlinky_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Select your LEDBlinky folder" };
+        if (dialog.ShowDialog() == true) LedBlinkyBox.Text = dialog.FolderName;
+    }
+
+    void DetectLedBlinky_Click(object sender, RoutedEventArgs e)
+    {
+        var found = Detector.FindLedBlinky();
+        if (found != null) LedBlinkyBox.Text = found;
+        else Info("Couldn't find LEDBlinky in the usual places. Press Browse and pick its folder yourself.");
+    }
+
+    void BrowseRetroBat_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Select your RetroBat folder" };
+        if (dialog.ShowDialog() == true) RetroBatBox.Text = dialog.FolderName;
+    }
+
+    void DetectRetroBat_Click(object sender, RoutedEventArgs e)
+    {
+        var found = Detector.FindRetroBat();
+        if (found != null) RetroBatBox.Text = found;
+        else Info("Couldn't find RetroBat in the usual places. Press Browse and pick the folder yourself.");
+    }
+
+    void BrowseRoms_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Select your roms folder" };
+        if (dialog.ShowDialog() == true) RomsBox.Text = dialog.FolderName;
+    }
+
+    void MameBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        BuildSystems(_system?.Title);
+    }
+
+    void OpenBackups_Click(object sender, RoutedEventArgs e)
+    {
+        try { Directory.CreateDirectory(AppSettings.BackupDir); } catch { /* opening will report the problem */ }
+        OpenShell(AppSettings.BackupDir);
+    }
+
+    void Reload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dirty && MessageBox.Show("Reloading throws away the changes you haven't saved. Carry on?", AppTitle,
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _dirty = false;
+        LoadEverything(keepSystem: true);
+        Footer("Reloaded from disk");
+    }
+
+    // ------------------------------------------------------------------ colours tab
+
+    void Channel_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (RedLabel == null || GreenLabel == null || BlueLabel == null || NewColourPreview == null) return;
+        int r = (int)RedSlider.Value, g = (int)GreenSlider.Value, b = (int)BlueSlider.Value;
+        RedLabel.Text = "Red " + r;
+        GreenLabel.Text = "Green " + g;
+        BlueLabel.Text = "Blue " + b;
+        var (sr, sg, sb) = new LedColour("x", r, g, b).ToScreen();
+        NewColourPreview.Background = new SolidColorBrush(Color.FromRgb(sr, sg, sb));
+    }
+
+    void AddColour_Click(object sender, RoutedEventArgs e)
+    {
+        var name = NewColourName.Text.Trim();
+        var problem = ColourPalette.ValidateNewName(name, _palette);
+        if (problem != null)
+        {
+            SetStatus(AddColourStatus, "\u2717  " + problem, Bad);
+            return;
+        }
+        if (!Directory.Exists(LedBlinkyFolder))
+        {
+            SetStatus(AddColourStatus, "\u2717  Choose your LEDBlinky folder on the Setup tab first.", Bad);
+            return;
+        }
+
+        try
+        {
+            var colour = new LedColour(name, (int)RedSlider.Value, (int)GreenSlider.Value, (int)BlueSlider.Value);
+            if (!_palette.FromFile && !File.Exists(PalettePath))
+            {
+                // No Color-RGB.ini yet: start one with the usual names so they keep working.
+                foreach (var c in _palette.Colours) ColourPalette.AppendToFile(PalettePath, c, AppSettings.BackupDir);
+            }
+            ColourPalette.AppendToFile(PalettePath, colour, AppSettings.BackupDir);
+            _palette = ColourPalette.Load(PalettePath);
+            _currentColour = name;
+            RefreshPalette();
+            RefreshSetupStatus();
+            ShowEditor();
+            NewColourName.Text = "";
+            SetStatus(AddColourStatus, $"\u2713  Added {name}. It's selected on the Games tab, ready to paint with.", Good);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(AddColourStatus, "\u2717  Couldn't add it: " + ex.Message, Bad);
+        }
+    }
+
+    // ------------------------------------------------------------------ about tab and helpers
+
+    void InitAbout()
+    {
+        AboutName.Text = AppInfo.Name;
+        AboutVersion.Text = "Version " + AppInfo.Version;
+        AboutMadeBy.Text = $"Made in {AppInfo.YearMade} by {AppInfo.Author}";
+        AboutDescription.Text = AppInfo.Description;
+        AboutVersionValue.Text = AppInfo.Version;
+        AboutYearValue.Text = AppInfo.YearMade.ToString();
+        AboutAuthorValue.Text = AppInfo.Author;
+        AboutFolderValue.Text = AppSettings.Dir;
+        AboutGitHubButton.Tag = AppInfo.RepositoryUrl;
+        AboutWebsiteButton.Tag = AppInfo.WebsiteUrl;
+        AboutIssuesButton.Tag = AppInfo.IssuesUrl;
+        AboutSisterButton.Tag = AppInfo.SisterAppUrl;
+        FooterVersion.Text = $"{AppInfo.Name} {AppInfo.Version}  \u00b7  {AppInfo.Copyright}";
+        FooterText.Text = "Pick a system, pick games, pick a colour, click buttons, then Save to LEDBlinky.";
+    }
+
+    void Footer(string text) => FooterText.Text = text;
+
+    static void Info(string text) =>
+        MessageBox.Show(text, AppTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+
+    static void OpenShell(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) { Info("Couldn't open " + path + ":\n" + ex.Message); }
+    }
+
+    void OpenLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string url }) OpenShell(url);
+    }
+
+    void OpenDataFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try { Directory.CreateDirectory(AppSettings.Dir); } catch { /* opening will report the problem */ }
+        OpenShell(AppSettings.Dir);
+    }
+}

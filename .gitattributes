@@ -1,0 +1,6 @@
+# Keep exact bytes (Windows line endings) so downloads work as-is
+*.bat -text
+*.ps1 -text
+*.json -text
+*.ico binary
+*.png binary

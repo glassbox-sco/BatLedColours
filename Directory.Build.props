@@ -1,0 +1,9 @@
+<Project>
+  <!-- One place for the version and author details. They end up in the exe's properties and in the About tab. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>Calum Roberts</Authors>
+    <Company>Calum Roberts</Company>
+    <Copyright>Copyright (c) 2026 Calum Roberts</Copyright>
+  </PropertyGroup>
+</Project>
