@@ -48,18 +48,21 @@ public sealed class Cabinet
     /// <summary>Buttons with no input codes: on the panel, but LEDBlinky can't tell which LED they are.</summary>
     public IReadOnlyList<CabControl> Unwired => All.Where(c => c.Codes.Length == 0).ToList();
 
-    /// <summary>Used when there is no input map: 2 players with 6 buttons, Start and Coin each.</summary>
+    /// <summary>
+    /// Used when there is no input map: 2 players with 6 buttons, Start and Coin each, so there is something to
+    /// draw. None of them has input codes: without the user's wiring the app can't know which LED is which.
+    /// </summary>
     public static Cabinet Assumed()
     {
         var c = new Cabinet { FromWiring = false };
         for (int p = 1; p <= 2; p++)
         {
             var buttons = Enumerable.Range(1, 6)
-                .Select(b => new CabControl(ControlNames.Button(p, b), "B" + b, InputCodes.Standard(ControlNames.Button(p, b))))
+                .Select(b => new CabControl(ControlNames.Button(p, b), "B" + b, ""))
                 .ToList();
             c.Players.Add(new CabPlayer(p, buttons,
-                new CabControl(ControlNames.Start(p), "START", InputCodes.Standard(ControlNames.Start(p))),
-                new CabControl(ControlNames.Coin(p), "COIN", InputCodes.Standard(ControlNames.Coin(p)))));
+                new CabControl(ControlNames.Start(p), "START", ""),
+                new CabControl(ControlNames.Coin(p), "COIN", "")));
         }
         return c;
     }
@@ -153,15 +156,15 @@ public sealed class Cabinet
     }
 
     /// <summary>
-    /// The cabinet as the user described it. Input codes still come from the wiring where it has them (matched
-    /// by control name, and menu buttons by label), then from MAME's standard keys. A menu button the wiring
-    /// doesn't know gets no codes: it shows in the picture, but LEDBlinky can't light it for a game.
+    /// The cabinet as the user described it. Input codes still come only from the wiring (matched by control
+    /// name, and menu buttons by label). A button the wiring doesn't know gets no codes: it shows in the picture,
+    /// but LEDBlinky can't light it for a game until it is wired in LEDBlinky's configuration.
     /// </summary>
     public static Cabinet FromSpec(CabinetSpec spec, Cabinet? wiring)
     {
         spec = spec.Clamped();
         var codes = wiring?.Codes ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        string CodesFor(string control) => codes.TryGetValue(control, out var v) ? v : InputCodes.Standard(control);
+        string CodesFor(string control) => codes.TryGetValue(control, out var v) ? v : "";
 
         var c = new Cabinet { FromWiring = false };
         for (int p = 1; p <= spec.Players; p++)
@@ -340,33 +343,6 @@ public static class ControlNames
 
 public static class InputCodes
 {
-    /// <summary>
-    /// MAME's standard keyboard codes, which an I-PAC sends out of the box. Only a last resort, for a cabinet
-    /// with no input map. Player 2 buttons 5 and 6 are left out: setups differ, and a guess could light the
-    /// wrong LED.
-    /// </summary>
-    static readonly IReadOnlyDictionary<string, string> MameKeyboardDefaults =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["P1_BUTTON1"] = "KEYCODE_LCONTROL",
-            ["P1_BUTTON2"] = "KEYCODE_LALT",
-            ["P1_BUTTON3"] = "KEYCODE_SPACE",
-            ["P1_BUTTON4"] = "KEYCODE_LSHIFT",
-            ["P1_BUTTON5"] = "KEYCODE_Z",
-            ["P1_BUTTON6"] = "KEYCODE_X",
-            ["START1"] = "KEYCODE_1",
-            ["COIN1"] = "KEYCODE_5",
-            ["P2_BUTTON1"] = "KEYCODE_A",
-            ["P2_BUTTON2"] = "KEYCODE_S",
-            ["P2_BUTTON3"] = "KEYCODE_Q",
-            ["P2_BUTTON4"] = "KEYCODE_W",
-            ["START2"] = "KEYCODE_2",
-            ["COIN2"] = "KEYCODE_6",
-        };
-
-    public static string Standard(string control) =>
-        MameKeyboardDefaults.TryGetValue(ControlNames.Canonical(control), out var v) ? v : "";
-
     /// <summary>The first keyboard code in a list like "|KEYCODE_LCONTROL|JOYCODE_1_BUTTON1".</summary>
     public static string? FirstKey(string? codes) =>
         (codes ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

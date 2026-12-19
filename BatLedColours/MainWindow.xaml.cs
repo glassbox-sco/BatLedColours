@@ -337,8 +337,8 @@ public partial class MainWindow : Window
             SetStatus(CabinetSummary, "\u2713  From your LEDBlinky wiring: " + text + unwiredText, unwired.Count > 0 ? Warn : Good);
         else
             SetStatus(CabinetSummary,
-                "LEDBlinkyInputMap.xml wasn't found, so a 2-player, 6-button panel is assumed. Run LEDBlinky's configuration " +
-                "wizard on the cabinet, or set your cabinet up by hand below.", Warn);
+                "LEDBlinkyInputMap.xml wasn't found, so a 2-player, 6-button panel is drawn. Run LEDBlinky's configuration " +
+                "wizard on the cabinet (LEDBlinky needs that file to light anything), or set your cabinet up by hand below.", Warn);
     }
 
     static string Describe(CabControl c)
@@ -448,7 +448,8 @@ public partial class MainWindow : Window
 
         SetStatus(WiringStatus, _wiring.FromWiring
             ? "\u2713  LEDBlinkyInputMap.xml: your wiring, so the app knows which LED each button is"
-            : "LEDBlinkyInputMap.xml not found: standard I-PAC keys will be assumed for new layouts.",
+            : "LEDBlinkyInputMap.xml not found. LEDBlinky's configuration wizard makes it; without it the app can still " +
+              "colour games that already have layouts, and MAME games, but can't make new default layouts.",
             _wiring.FromWiring ? Good : Warn);
 
         var rb = RetroBatPath;
@@ -1000,10 +1001,6 @@ public partial class MainWindow : Window
             if (p.Coin != null) result[p.Coin.Control] = white;
         }
         foreach (var b in _cabinet.SystemButtons) result[b.Control] = white;
-
-        // A button LEDBlinky's wiring has no codes for can't light: leave it out rather than save codes that match no LED.
-        if (_wiring.FromWiring)
-            foreach (var c in _cabinet.Unwired) result.Remove(c.Control);
         return result;
     }
 
@@ -1012,15 +1009,22 @@ public partial class MainWindow : Window
     {
         if (_controls.DefaultGroupName(target) != null) return null;
         var colours = StarterColours();
-        var missing = _controls.ControlsWithoutCodes(target, colours.Keys);
+
+        // Only buttons this cabinet's own LEDBlinky files give input codes for: a button without them can't
+        // light, and codes are never guessed because every cabinet is wired differently.
+        var missing = new HashSet<string>(_controls.ControlsWithoutCodes(target, colours.Keys), StringComparer.OrdinalIgnoreCase);
+        foreach (var m in missing) colours.Remove(m);
+        var left = _cabinet.All.Where(c => missing.Contains(c.Control)).Select(Describe).ToList();
+
+        if (colours.Count == 0)
+            return $"Couldn't make a default for {target}: none of your buttons has input codes in LEDBlinky's wiring " +
+                   "(LEDBlinkyInputMap.xml). Run LEDBlinky's configuration wizard first.";
+
         _controls.CreateDefaultLayout(target, colours);
         ForgetGroups();
         _dirty = true;
-        var left = _wiring.FromWiring ? _cabinet.Unwired.Select(Describe).ToList() : new List<string>();
-        var note = left.Count > 0 ? $" Left out {JoinShort(left)}: not wired in LEDBlinky yet." : "";
-        return missing.Count == 0
-            ? $"Made a default layout for {target}.{note}"
-            : $"Made a default layout for {target}. LEDBlinky's wiring doesn't know {string.Join(", ", missing)}, so those may not light.{note}";
+        return $"Made a default layout for {target}." +
+               (left.Count > 0 ? $" Left out {JoinShort(left)}: not wired in LEDBlinky yet." : "");
     }
 
     void CreateDefault_Click(object sender, RoutedEventArgs e)
@@ -1057,13 +1061,13 @@ public partial class MainWindow : Window
         foreach (var t in targets)
         {
             var msg = CreateDefaultFor(t);
-            if (msg != null && msg.Contains("may not light")) problems.Add(t);
+            if (msg != null && (msg.Contains("Left out") || msg.StartsWith("Couldn't"))) problems.Add(t);
         }
         LoadGames();
         UpdateSaveState();
         SetStatus(DefaultsStatus,
             $"\u2713  Made {targets.Count} default layout(s). Repaint them on the Games tab, then Save to LEDBlinky." +
-            (problems.Count > 0 ? " Some buttons aren't in LEDBlinky's wiring, so they may not light." : ""),
+            (problems.Count > 0 ? " Buttons with no input codes in LEDBlinky's wiring were left out (see Your cabinet above)." : ""),
             problems.Count > 0 ? Warn : Good);
     }
 

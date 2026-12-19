@@ -193,7 +193,7 @@ public static class Program
         var manual = Cabinet.FromSpec(spec, cab);
         Check(manual.Players.Count == 4 && manual.Players.Take(3).All(p => p.Buttons.Count == 8 && p.Start != null && p.Coin != null), "a 4-player, 8-button cabinet by hand");
         Check(manual.Players[3].Buttons.Count == 4 && manual.Players[3].Start != null && manual.Players[3].Coin == null, "each player can differ");
-        Check(manual.Codes["P2_BUTTON5"] == "KEYCODE_I" && manual.Codes["P1_BUTTON3"] == "KEYCODE_SPACE", "by hand still uses the wiring, then standard keys");
+        Check(manual.Codes["P2_BUTTON5"] == "KEYCODE_I" && !manual.Codes.ContainsKey("P1_BUTTON3"), "by hand still uses the wiring, and guesses nothing");
         Check(!manual.Codes.ContainsKey("P3_BUTTON2"), "no made-up codes for player 3");
         Check(manual.SystemButtons.Select(b => b.Label).SequenceEqual(new[] { "Exit", "Pause" }) && manual.SystemButtons[0].Codes == "KEYCODE_ESC", "menu buttons by name, matched to the wiring");
         var back = CabinetSpec.From(cab);
@@ -201,10 +201,11 @@ public static class Program
               && back.MenuButtons.SequenceEqual(new[] { "Exit" }), "the Setup form starts from the wiring");
 
         var standard = Cabinet.Assumed().All.Select(c => c.Control).ToList();
-        Check(f.ControlsWithoutCodes("nes", standard).SequenceEqual(new[] { "P2_BUTTON5", "P2_BUTTON6" }),
-            "without the wiring, only P2 buttons 5 and 6 are unknown");
+        Check(Cabinet.Assumed().All.All(c => c.Codes.Length == 0), "the assumed panel has no made-up codes");
+        Check(f.ControlsWithoutCodes("nes", standard).Count == standard.Count, "without the wiring, nothing is guessed");
+        Check(f.ControlsWithoutCodes("snes", new[] { "P1_BUTTON1" }).Count == 0, "an emulator's own codes are reused");
         f.WiringCodes = cab.Codes;
-        Check(f.ControlsWithoutCodes("nes", standard).Count == 0, "with the wiring, every button is known");
+        Check(f.ControlsWithoutCodes("nes", standard).SequenceEqual(standard.Except(cab.Codes.Keys)), "with the wiring, exactly the wired buttons are known");
         var g = ControlsFile.Parse(Sample);
         g.WiringCodes = cab.AllCodes;
         g.WiringIsAuthoritative = true;
@@ -214,12 +215,11 @@ public static class Program
         var colours = standard.ToDictionary(c => c, c => "White");
         var sources = f.CreateDefaultLayout("nes", colours);
         Check(f.DefaultGroupName("nes") == "DEFAULT" && !f.NeedsDefaultLayout("nes"), "creates the default");
-        Check(sources["P1_BUTTON1"] == "your wiring" && sources["P1_BUTTON3"] == "LEDBlinky's MAME defaults" && sources["START1"] == "standard I-PAC keys", "says where codes came from");
+        Check(sources["P1_BUTTON1"] == "your wiring" && sources["P1_BUTTON3"] == "" && sources["START1"] == "", "says where codes came from, or that there were none");
         var x = XDocument.Parse(f.ToXml()).Root!.Elements("emulator").Single(e => (string?)e.Attribute("emuname") == "nes");
         string Code(string c) => (string)x.Descendants("control").Single(e => (string?)e.Attribute("name") == c).Attribute("inputCodes")!;
         Check(Code("P1_BUTTON1") == "KEYCODE_LCONTROL" && Code("P2_BUTTON6") == "KEYCODE_K", "uses the wiring's codes");
-        Check(Code("P1_BUTTON3") == "KEYCODE_SPACE", "falls back to LEDBlinky's MAME defaults");
-        Check(Code("START1") == "KEYCODE_1", "falls back to the standard I-PAC keys");
+        Check(Code("P1_BUTTON3") == "" && Code("START1") == "", "never borrows LEDBlinky's MAME defaults or standard keys");
         Check(x.Descendants("player").Select(p => (string?)p.Attribute("number")).SequenceEqual(new[] { "1", "2" }), "players 1 and 2 in order");
         Check(f.GetEffectiveColours("nes", "smb", out var own)["COIN2"] == "White" && !own, "games then use the new default");
 

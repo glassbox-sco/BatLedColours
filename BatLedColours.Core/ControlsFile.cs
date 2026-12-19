@@ -366,10 +366,9 @@ public sealed class ControlsFile
 
     /// <summary>
     /// A new control needs input codes or LEDBlinky won't know which LED it is. MAME doesn't (LEDBlinky reads
-    /// MAME's own settings), so MAME controls get none. For anything else, in order: the same control elsewhere in
-    /// this emulator; the user's wiring (LEDBlinkyInputMap.xml); LEDBlinky's MAME control defaults, which describe
-    /// the same physical buttons; and last, MAME's standard keyboard codes, which an I-PAC sends out of the box.
-    /// Never from another emulator's games: that emulator may have been set up differently.
+    /// MAME's own settings), so MAME controls get none. For anything else they come only from this cabinet's own
+    /// LEDBlinky files: the same control elsewhere in this emulator, then the user's wiring
+    /// (LEDBlinkyInputMap.xml). Never from another emulator, and never guessed: every cabinet is wired differently.
     /// </summary>
     string FindInputCodes(XElement emulator, string control) => ResolveInputCodes(emulator, control, out _);
 
@@ -393,13 +392,7 @@ public sealed class ControlsFile
             if (WiringIsAuthoritative) return "";
         }
 
-        var defaults = Root.Elements("controlDefaults").OrderByDescending(d => IsMameName(Attr(d, "groupName")))
-            .SelectMany(d => d.Descendants());
-        var def = Look(defaults);
-        if (def != null) { source = "LEDBlinky's MAME defaults"; return def; }
-
-        var std = InputCodes.Standard(control);
-        if (std.Length > 0) { source = "standard I-PAC keys"; return std; }
+        // Nothing else is guessed: input codes differ from cabinet to cabinet, and a guess could light the wrong LED.
         return "";
     }
 
