@@ -68,6 +68,7 @@ public static class Program
             Scanner(root);
             Names(root);
             Wiring(root);
+            Animations(root);
             RealFiles(root);
         }
         catch (Exception ex)
@@ -237,6 +238,44 @@ public static class Program
         Check(mame.ToXml().Contains("inputCodes=\"\""), "a MAME default needs no codes");
     }
 
+    static void Animations(string root)
+    {
+        Console.WriteLine("Settings.ini and animations");
+        var ini = IniFile.Parse(";comment\r\n[GameOptions]\r\nGameStartLWAFile=a.lwax\r\nX=1\r\n\r\n[FEOptions]\r\nFE=bigbox\r\n");
+        Check(ini.Get("gameoptions", "gamestartlwafile") == "a.lwax" && ini.Get("FEOptions", "Nope") == null, "reads values, ignoring case");
+        Check(ini.Set("GameOptions", "GameStartLWAFile", "b.lwax") && !ini.Set("GameOptions", "GameStartLWAFile", "b.lwax"), "changes a value once");
+        ini.Set("GameOptions", "GamePlayLWAFile", "c.lwax");
+        ini.Set("New", "K", "v");
+        Check(ini.ToText() == ";comment\r\n[GameOptions]\r\nGameStartLWAFile=b.lwax\r\nX=1\r\nGamePlayLWAFile=c.lwax\r\n\r\n[FEOptions]\r\nFE=bigbox\r\n\r\n[New]\r\nK=v\r\n",
+            "adds keys at the end of their section and new sections at the end");
+
+        var anim = LwaxAnimation.Parse(@"<LEDAnimation>
+  <Frame Number=""1"" Duration=""100""><Intensity LedHwType=""6"" Id=""1"" Value=""48,0,24,10""/><State LedHwType=""6"" Id=""1"" Value=""1,1,1,0""/></Frame>
+  <Frame Number=""2"" Duration=""200""><State LedHwType=""6"" Id=""1"" Value=""0,1,1,1""/></Frame>
+</LEDAnimation>");
+        var ports = new List<PortRow>
+        {
+            new() { ControllerId = "1", ControllerType = "6", Number = 1, Label = "P1B1", Type = "R" },
+            new() { ControllerId = "1", ControllerType = "6", Number = 2, Label = "P1B1", Type = "G" },
+            new() { ControllerId = "1", ControllerType = "6", Number = 3, Label = "P1B1", Type = "B" },
+            new() { ControllerId = "1", ControllerType = "6", Number = 4, Label = "EXIT", Type = "" },
+        };
+        Check(anim.Frames.Count == 2 && anim.TotalMs == 300, "reads frames and timing");
+        Check(anim.ButtonColours(0, ports)["P1B1"] == (48, 0, 24) && anim.ButtonColours(0, ports)["EXIT"] == (0, 0, 0), "frame 1 colours, off ports dark");
+        Check(anim.ButtonColours(1, ports)["P1B1"] == (0, 0, 24) && anim.ButtonColours(1, ports)["EXIT"] == (10, 10, 10), "frame 2 keeps frame 1's brightness");
+        Check(anim.Fits(ports) && !anim.Fits(ports.Select(p => new PortRow { ControllerId = "2", ControllerType = "6", Number = p.Number, Label = p.Label, Type = p.Type })), "knows which controllers it fits");
+
+        var lb = Path.Combine(root, "LB");
+        Directory.CreateDirectory(Path.Combine(lb, "Animations", "Mine"));
+        File.WriteAllText(Path.Combine(lb, "Animations", "x.lwax"), "<LEDAnimation/>");
+        File.WriteAllText(Path.Combine(lb, "Animations", "Mine", "y.lwax"), "<LEDAnimation/>");
+        var files = AnimationFiles.List(lb);
+        Check(files.Count == 2, "finds animations, including subfolders");
+        Check(AnimationFiles.SettingValue(lb, files.First(f => f.EndsWith("x.lwax"))) == "x.lwax", "stores just the name, like LEDBlinky");
+        Check(AnimationFiles.SettingValue(lb, files.First(f => f.EndsWith("y.lwax"))) == Path.Combine("Mine", "y.lwax"), "or the path inside Animations");
+        Check(AnimationFiles.Resolve(lb, "x.lwax") != null && AnimationFiles.Resolve(lb, "nope.lwax") == null && AnimationFiles.Resolve(lb, "") == null, "finds the file a setting names");
+    }
+
     static void Wiring(string root)
     {
         Console.WriteLine("Wiring (LEDBlinkyInputMap.xml)");
@@ -320,6 +359,33 @@ public static class Program
         var diff = text.Split('\n').Length - before.Split('\n').Length;
         Console.WriteLine($"        file grew by {diff} lines");
         File.WriteAllText(Path.Combine(root, "..", "batledcolours-real-result.xml"), text);
+
+        var settingsPath = Path.Combine(dir, LedBlinkySettings.FileName);
+        if (File.Exists(settingsPath))
+        {
+            var ini = IniFile.Load(settingsPath);
+            Check(ini.Get("GameOptions", "GameStartLWAFile") == "Pattern11.lwax" || ini.Get("GameOptions", "GameStartLWAFile") != null, "real Settings.ini: reads the game start animation");
+            ini.Set("FEOptions", "FEScreenSaverLWAFile", "control_panel.lwax");
+            var iniCopy = Path.Combine(root, "real-settings.ini");
+            ini.Save(iniCopy, Path.Combine(root, "real-backups"));
+            var a = File.ReadAllBytes(settingsPath);
+            var b = File.ReadAllBytes(iniCopy);
+            var expected = System.Text.Encoding.Latin1.GetBytes(System.Text.Encoding.Latin1.GetString(a)
+                .Replace("\nFEScreenSaverLWAFile=\r\n", "\nFEScreenSaverLWAFile=control_panel.lwax\r\n"));
+            Check(b.SequenceEqual(expected), "real Settings.ini: one value changed, every other byte kept (including its non-UTF-8 dash)");
+        }
+        var cp = Path.Combine(dir, "control_panel.lwax");
+        if (File.Exists(cp))
+        {
+            var anim = LwaxAnimation.Load(cp);
+            var portsForAnim = InputMapFile.Load(Path.Combine(dir, Cabinet.FileName)).Ports();
+            var colours = anim.ButtonColours(0, portsForAnim);
+            Console.WriteLine($"        control_panel.lwax: {anim.Frames.Count} frames, {anim.TotalMs} ms, controllers {string.Join(", ", anim.Controllers)}");
+            Console.WriteLine("        frame 1: " + string.Join(", ", colours.Take(8).Select(kv => $"{kv.Key}={kv.Value}")));
+            Check(anim.Fits(portsForAnim) && colours["P1B1"] == (0, 48, 48), "real animation: P1B1 is cyan in frame 1");
+            var old = LwaxAnimation.Load(Path.Combine(dir, "3forsweep.lwax"));
+            Check(!old.Fits(portsForAnim) && old.Frames.Count == 35, "real old LED-Wiz animation: read, but doesn't fit an I-PAC");
+        }
 
         var mapPath = Path.Combine(dir, Cabinet.FileName);
         var im = InputMapFile.Load(mapPath);

@@ -9,7 +9,28 @@ namespace BatLedColours.Core;
 
 /// <summary>One button on the cabinet: its LEDBlinky control name, a short label, and the input codes LEDBlinky
 /// uses to find its LED.</summary>
-public sealed record CabControl(string Control, string Label, string Codes);
+public sealed record CabControl(string Control, string Label, string Codes)
+{
+    /// <summary>The button's label in LEDBlinky's wiring (P1B1, P2START, EXIT...), when it came from there.</summary>
+    public string WireLabel { get; init; } = "";
+
+    /// <summary>The wiring label, or the usual one for this control when the cabinet was set up by hand.</summary>
+    public string LedLabel
+    {
+        get
+        {
+            if (WireLabel.Length > 0) return WireLabel;
+            var p = ControlNames.FromLabel(Control);
+            return p?.Kind switch
+            {
+                ControlKind.Button => $"P{p.Player}B{p.Index}",
+                ControlKind.Start => $"P{p.Player}START",
+                ControlKind.Coin => $"P{p.Player}COIN",
+                _ => Label.ToUpperInvariant().Replace(" ", ""),
+            };
+        }
+    }
+}
 
 public sealed record CabPlayer(int Number, IReadOnlyList<CabControl> Buttons, CabControl? Start, CabControl? Coin)
 {
@@ -116,22 +137,22 @@ public sealed class Cabinet
             if (parsed is { Kind: ControlKind.Button } b)
             {
                 var s = Slot(b.Player);
-                s.Item1.Add((b.Index, new CabControl(ControlNames.Button(b.Player, b.Index), "B" + b.Index, codes)));
+                s.Item1.Add((b.Index, new CabControl(ControlNames.Button(b.Player, b.Index), "B" + b.Index, codes) { WireLabel = label }));
                 players[b.Player] = s;
             }
             else if (parsed is { Kind: ControlKind.Start } st)
             {
                 var s = Slot(st.Player);
-                players[st.Player] = (s.Item1, new CabControl(ControlNames.Start(st.Player), "START", codes), s.Item3);
+                players[st.Player] = (s.Item1, new CabControl(ControlNames.Start(st.Player), "START", codes) { WireLabel = label }, s.Item3);
             }
             else if (parsed is { Kind: ControlKind.Coin } co)
             {
                 var s = Slot(co.Player);
-                players[co.Player] = (s.Item1, s.Item2, new CabControl(ControlNames.Coin(co.Player), "COIN", codes));
+                players[co.Player] = (s.Item1, s.Item2, new CabControl(ControlNames.Coin(co.Player), "COIN", codes) { WireLabel = label });
             }
             else if (!IsAnalog(codes))
             {
-                cab.SystemButtons.Add(new CabControl(SystemControlName(label, codes, names), Pretty(label), codes));
+                cab.SystemButtons.Add(new CabControl(SystemControlName(label, codes, names), Pretty(label), codes) { WireLabel = label });
             }
         }
 

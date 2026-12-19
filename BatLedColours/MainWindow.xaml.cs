@@ -149,6 +149,57 @@ public sealed class PortVm : INotifyPropertyChanged
     void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
+/// <summary>One LED in the animation preview.</summary>
+public sealed class LedVm : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public string Label { get; init; } = "";
+    public string WireLabel { get; init; } = "";
+    public double Size { get; init; } = 40;
+    Brush _brush = Brushes.Black;
+    public Brush Brush
+    {
+        get => _brush;
+        set { if (ReferenceEquals(_brush, value)) return; _brush = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Brush))); }
+    }
+}
+
+public sealed class PreviewPlayerVm
+{
+    public string Title { get; init; } = "";
+    public IReadOnlyList<LedVm> StartCoin { get; init; } = Array.Empty<LedVm>();
+    public IReadOnlyList<LedVm> Buttons { get; init; } = Array.Empty<LedVm>();
+    public int Columns { get; init; } = 3;
+}
+
+public sealed class EventVm : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public AnimationEvent Event { get; init; } = null!;
+    public string Title => Event.Title;
+    string _value = "";
+    public string Value
+    {
+        get => _value;
+        set
+        {
+            _value = value ?? "";
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Current)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentBrush)));
+        }
+    }
+    public string Current => _value.Length == 0 ? "No animation" : _value;
+    public Brush CurrentBrush => _value.Length == 0 ? MainWindow.Muted : MainWindow.AccentBrush;
+}
+
+public sealed class AnimVm
+{
+    public string Path { get; init; } = "";
+    public string Value { get; init; } = "";
+    public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string Folder { get; init; } = "";
+}
+
 public sealed class PaletteRow
 {
     public string Name { get; init; } = "";
@@ -185,6 +236,15 @@ public partial class MainWindow : Window
     EmulatorNames _names = new();
     Cabinet _wiring = Cabinet.Assumed();
     Cabinet _cabinet = Cabinet.Assumed();
+
+    IniFile? _settingsIni;
+    bool _animDirty;
+    List<EventVm> _events = new();
+    List<AnimVm> _anims = new();
+    LwaxAnimation? _previewAnim;
+    int _previewFrame;
+    List<LedVm> _previewLeds = new();
+    readonly DispatcherTimer _animTimer = new();
 
     InputMapFile? _map;
     List<PortVm> _ports = new();
@@ -255,6 +315,7 @@ public partial class MainWindow : Window
 
         Closing += OnClosing;
         _captureTimer.Tick += (_, _) => StopCapture("Stopped waiting for a button.");
+        _animTimer.Tick += (_, _) => NextPreviewFrame();
         LabelSuggestions.Text = "Usual labels: P1B1 to P4B10, P1START, P1COIN, SELECT, EXIT, PAUSE, TRACKBALL.";
 
         _loading = false;
@@ -302,6 +363,8 @@ public partial class MainWindow : Window
         if (!_dirty) LoadControls();
         if (!_wiringDirty) LoadWiring();
         LoadSideFiles();
+        if (!_animDirty) LoadAnimations();
+        BuildPreviewPanel();
         RefreshSetupStatus();
         RefreshPalette();
         BuildSystems(keepSystem ? _system?.Title : _settings.LastSystem);
@@ -498,6 +561,7 @@ public partial class MainWindow : Window
         RefreshCabinetSummary();
         foreach (var g in _games) RefreshGame(g);
         ShowEditor();
+        BuildPreviewPanel();
     }
 
     void RefreshSetupStatus()
@@ -1224,6 +1288,16 @@ public partial class MainWindow : Window
 
     void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (_animDirty)
+        {
+            var answer = MessageBox.Show("Save your animation choices to LEDBlinky before closing?", AppTitle,
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel || (answer == MessageBoxResult.Yes && !SaveAnimNow()))
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
         if (_wiringDirty)
         {
             var answer = MessageBox.Show("Save your wiring changes (LEDBlinkyInputMap.xml) before closing?", AppTitle,
@@ -1245,6 +1319,234 @@ public partial class MainWindow : Window
             }
         }
         SaveSettings();
+    }
+
+    // ------------------------------------------------------------------ animations tab
+
+    string SettingsIniPath => LedBlinkyFolder.Length == 0 ? "" : Path.Combine(LedBlinkyFolder, LedBlinkySettings.FileName);
+
+    void LoadAnimations()
+    {
+        StopPreview();
+        _settingsIni = null;
+        var path = SettingsIniPath;
+        try
+        {
+            if (path.Length > 0 && File.Exists(path)) _settingsIni = IniFile.Load(path);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(AnimSaveStatus, "Settings.ini couldn't be read: " + ex.Message, Bad);
+        }
+
+        _anims = LedBlinkyFolder.Length == 0 ? new List<AnimVm>() : AnimationFiles.List(LedBlinkyFolder).Select(f => new AnimVm
+        {
+            Path = f,
+            Value = AnimationFiles.SettingValue(LedBlinkyFolder, f),
+            Folder = System.IO.Path.GetDirectoryName(AnimationFiles.SettingValue(LedBlinkyFolder, f)) is { Length: > 0 } d ? d : "",
+        }).ToList();
+        AnimationsSource.Text = _anims.Count > 0
+            ? $"{_anims.Count} in {Path.Combine(LedBlinkyFolder, LedBlinkySettings.AnimationsFolder)}"
+            : "No animations found in your LEDBlinky folder's Animations folder.";
+        ApplyAnimFilter();
+
+        var selectedKey = (EventsList.SelectedItem as EventVm)?.Event.Key;
+        _events = LedBlinkySettings.Events.Select(ev => new EventVm
+        {
+            Event = ev,
+            Value = _settingsIni?.Get(ev.Section, ev.Key)?.Trim() ?? "",
+        }).ToList();
+        EventsList.ItemsSource = _events;
+        EventsList.SelectedItem = _events.FirstOrDefault(e => e.Event.Key == selectedKey) ?? _events.FirstOrDefault();
+
+
+        if (_settingsIni == null)
+            SetStatus(AnimSaveStatus, "Settings.ini not found in your LEDBlinky folder. Run LEDBlinky's configuration once to create it.", Warn);
+        RefreshAnimState();
+    }
+
+    void ApplyAnimFilter()
+    {
+        var q = AnimSearchBox.Text.Trim();
+        AnimationsList.ItemsSource = q.Length == 0 ? _anims : _anims.Where(a => a.Value.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    void AnimSearch_TextChanged(object sender, TextChangedEventArgs e) { if (!_loading) ApplyAnimFilter(); }
+
+    void EventsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (EventsList.SelectedItem is not EventVm ev) return;
+        AssignLabel.Text = "Use it for: " + ev.Title;
+        AssignButton.Content = "Use for \u201c" + ev.Title.ToLowerInvariant() + "\u201d";
+        // Show what this moment plays now.
+        var file = AnimationFiles.Resolve(LedBlinkyFolder, ev.Value);
+        var match = file == null ? null : _anims.FirstOrDefault(a => string.Equals(a.Path, file, StringComparison.OrdinalIgnoreCase));
+        if (match != null) { AnimationsList.SelectedItem = match; AnimationsList.ScrollIntoView(match); }
+        else if (ev.Value.Length > 0 && file == null)
+        {
+            AnimationsList.SelectedItem = null;
+            AnimTitle.Text = ev.Value;
+            AnimInfo.Text = "This file isn't in your LEDBlinky folder.";
+        }
+        RefreshAnimState();
+    }
+
+    void AnimationsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        StopPreview();
+        _previewAnim = null;
+        if (AnimationsList.SelectedItem is not AnimVm a) { RefreshAnimState(); return; }
+        AnimTitle.Text = a.Name;
+        try
+        {
+            if (a.Path.EndsWith(".lwa", StringComparison.OrdinalIgnoreCase))
+            {
+                AnimInfo.Text = "An older .lwa animation: it can be chosen, but not previewed here.";
+            }
+            else
+            {
+                _previewAnim = LwaxAnimation.Load(a.Path);
+                var ports = _ports.Select(p => p.Row).ToList();
+                bool fits = _previewAnim.Fits(ports);
+                AnimInfo.Text = $"{_previewAnim.Frames.Count} frames, {_previewAnim.TotalMs / 1000.0:0.#} seconds. " +
+                                (fits ? "Made for your LED controller." :
+                                 ports.Count == 0 ? "Your wiring isn't loaded, so it can't be previewed." :
+                                 "Made for a different LED controller (" + string.Join(", ", _previewAnim.Controllers) + "), so it won't light your buttons.");
+                if (fits) StartPreview();
+                else ShowPreviewFrame(-1);
+            }
+        }
+        catch (Exception ex)
+        {
+            AnimInfo.Text = "Couldn't read this animation: " + ex.Message;
+        }
+        RefreshAnimState();
+    }
+
+    /// <summary>The preview picture: same layout as the Games tab, one LED per button of the cabinet.</summary>
+    void BuildPreviewPanel()
+    {
+        LedVm Led(CabControl c, string label, double size) => new() { Label = label, WireLabel = c.LedLabel, Size = size, Brush = OffBrush };
+        var players = _cabinet.Players.Select(p => new PreviewPlayerVm
+        {
+            Title = "PLAYER " + p.Number,
+            StartCoin = new[] { p.Start, p.Coin }.OfType<CabControl>().Select(c => Led(c, c.Label, 30)).ToList(),
+            Buttons = p.Buttons.Select(b => Led(b, b.Label, 42)).ToList(),
+            Columns = p.Buttons.Count <= 4 ? Math.Max(1, p.Buttons.Count) : (p.Buttons.Count + 1) / 2,
+        }).ToList();
+        var menu = _cabinet.SystemButtons.Select(b => Led(b, b.Label.ToUpperInvariant(), 30)).ToList();
+        PreviewPlayers.Tag = players.Count <= 1 ? 1 : 2;
+        PreviewPlayers.ItemsSource = players;
+        PreviewMenu.ItemsSource = menu;
+        PreviewMenuStrip.Visibility = menu.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _previewLeds = players.SelectMany(p => p.StartCoin.Concat(p.Buttons)).Concat(menu).ToList();
+    }
+
+    void ShowPreviewFrame(int frame)
+    {
+        var colours = _previewAnim == null || frame < 0
+            ? new Dictionary<string, (int R, int G, int B)>()
+            : _previewAnim.ButtonColours(frame, _ports.Select(p => p.Row));
+        foreach (var led in _previewLeds)
+        {
+            if (colours.TryGetValue(led.WireLabel, out var c) && (c.R > 0 || c.G > 0 || c.B > 0))
+                led.Brush = BrushFor($"{c.R},{c.G},{c.B}");
+            else led.Brush = OffBrush;
+        }
+    }
+
+    void StartPreview()
+    {
+        if (_previewAnim == null || _previewAnim.Frames.Count == 0) return;
+        _previewFrame = 0;
+        ShowPreviewFrame(0);
+        _animTimer.Interval = TimeSpan.FromMilliseconds(_previewAnim.Frames[0].DurationMs);
+        _animTimer.Start();
+        PlayButton.Content = "Stop";
+    }
+
+    void StopPreview()
+    {
+        _animTimer.Stop();
+        PlayButton.Content = "Play";
+    }
+
+    void NextPreviewFrame()
+    {
+        if (_previewAnim == null || _previewAnim.Frames.Count == 0) { StopPreview(); return; }
+        _previewFrame = (_previewFrame + 1) % _previewAnim.Frames.Count;
+        ShowPreviewFrame(_previewFrame);
+        _animTimer.Interval = TimeSpan.FromMilliseconds(_previewAnim.Frames[_previewFrame].DurationMs);
+    }
+
+    void PlayAnim_Click(object sender, RoutedEventArgs e)
+    {
+        if (_animTimer.IsEnabled) StopPreview();
+        else StartPreview();
+    }
+
+    void AssignAnim_Click(object sender, RoutedEventArgs e)
+    {
+        if (EventsList.SelectedItem is not EventVm ev || AnimationsList.SelectedItem is not AnimVm a) return;
+        ev.Value = a.Value;
+        _animDirty = true;
+        RefreshAnimState();
+        Footer($"{ev.Title}: {a.Name}. Save to LEDBlinky to keep it.");
+    }
+
+    void ClearAnim_Click(object sender, RoutedEventArgs e)
+    {
+        if (EventsList.SelectedItem is not EventVm ev) return;
+        ev.Value = "";
+        _animDirty = true;
+        RefreshAnimState();
+        Footer($"{ev.Title}: no animation. Save to LEDBlinky to keep it.");
+    }
+
+    void RefreshAnimState()
+    {
+        bool haveIni = _settingsIni != null;
+        PlayButton.IsEnabled = _previewAnim != null && _previewAnim.Frames.Count > 0;
+        AssignButton.IsEnabled = haveIni && EventsList.SelectedItem is EventVm && AnimationsList.SelectedItem is AnimVm;
+        ClearAnimButton.IsEnabled = haveIni && EventsList.SelectedItem is EventVm { Value.Length: > 0 };
+        SaveAnimButton.IsEnabled = haveIni && _animDirty;
+        DiscardAnimButton.IsEnabled = _animDirty;
+        if (haveIni)
+            SetStatus(AnimSaveStatus, _animDirty ? "You have unsaved animation choices." : "\u2713  Matches LEDBlinky's Settings.ini.",
+                _animDirty ? Warn : Good);
+    }
+
+    bool SaveAnimNow()
+    {
+        if (_settingsIni == null) return false;
+        try
+        {
+            foreach (var ev in _events) _settingsIni.Set(ev.Event.Section, ev.Event.Key, ev.Value);
+            var backup = _settingsIni.Save(SettingsIniPath, AppSettings.BackupDir);
+            _animDirty = false;
+            RefreshAnimState();
+            Footer("Animations saved" + (backup != null ? ". The previous Settings.ini is in the backups folder." : ".") +
+                   " Restart LEDBlinky or your front end to use them.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Couldn't save Settings.ini:\n\n" + ex.Message + "\n\nIf LEDBlinky's own configuration is open, close it and try again.",
+                AppTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    void SaveAnim_Click(object sender, RoutedEventArgs e) => SaveAnimNow();
+
+    void DiscardAnim_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_animDirty) return;
+        if (MessageBox.Show("Throw away the animation choices you haven't saved?", AppTitle,
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _animDirty = false;
+        LoadAnimations();
+        Footer("Animation changes discarded");
     }
 
     // ------------------------------------------------------------------ wiring tab

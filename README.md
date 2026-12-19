@@ -29,6 +29,8 @@ BatLedColours  ->  LEDBlinkyControls.xml  <-  LEDBlinky reads it  <-  BatLedBlin
 
 **Wiring** (replaces LEDBlinky's configuration wizard for day-to-day changes): every LED port of your controller, which button it lights (its label, like `P1B1`), its colour channel (R, G, B) and its input code. Press *Press...* on a row and then the button on your cabinet, and its key becomes the input code, for all three ports of that button at once. Select ports and type a label to name a new button. The app points out buttons without input codes and keys used twice, then saves `LEDBlinkyInputMap.xml` with a backup. (Setting up a brand-new LED controller still needs LEDBlinky's wizard once.)
 
+**Animations** (replaces the animation choices in LEDBlinky's configuration): pick the animation LEDBlinky plays when your front end starts, while you browse, when a game is selected, during the screen saver, when the front end quits, when a game starts, while playing and when paused. Each animation previews on the picture of your own control panel, using your wiring. Choices are saved to LEDBlinky's `Settings.ini` (only those lines change, with a backup first).
+
 Shortcuts: *Paint all player buttons*, *Copy Player 1 to the other players*, *Copy layout* / *Paste layout* between games, and *Go back to the default*.
 
 The **Colours** tab lists the colours in LEDBlinky's `Color-RGB.ini` and lets you add your own (0 to 48 for each of red, green and blue).

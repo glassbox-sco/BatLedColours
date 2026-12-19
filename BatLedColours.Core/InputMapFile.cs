@@ -12,6 +12,7 @@ public sealed class PortRow
 {
     public string ControllerId { get; init; } = "";
     public string ControllerName { get; init; } = "";
+    public string ControllerType { get; init; } = "";
     public int Number { get; init; }
     public string Label { get; set; } = "";
     public string Type { get; set; } = "";
@@ -71,6 +72,7 @@ public sealed class InputMapFile
         {
             ControllerId = Attr(c, "id"),
             ControllerName = Attr(c, "name"),
+            ControllerType = Attr(c, "type"),
             Number = int.TryParse(Attr(p, "number"), out var n) ? n : 0,
             Label = Attr(p, "label"),
             Type = Attr(p, "type"),

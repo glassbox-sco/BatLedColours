@@ -8,6 +8,19 @@
         FontFamily="Segoe UI" FontSize="13" PreviewKeyDown="Window_PreviewKeyDown">
 
   <Window.Resources>
+    <!-- One LED in the animation preview: just its colour, glowing when lit -->
+    <DataTemplate x:Key="LedTemplate">
+      <StackPanel Margin="6">
+        <Grid Width="{Binding Size}" Height="{Binding Size}">
+          <Ellipse Fill="{Binding Brush}" Margin="-7" Opacity="0.35"/>
+          <Ellipse Fill="#0A0D14"/>
+          <Ellipse Margin="5" Fill="{Binding Brush}" Stroke="#2B3247" StrokeThickness="2"/>
+        </Grid>
+        <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" Margin="0,4,0,0" FontSize="10"
+                   FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}"/>
+      </StackPanel>
+    </DataTemplate>
+
     <DataTemplate x:Key="CabTemplate">
       <Button Style="{StaticResource CabButton}" Click="CabButton_Click" MouseRightButtonUp="CabButton_RightClick"
               ToolTip="{Binding Tip}"/>
@@ -329,6 +342,136 @@
               </Border>
             </StackPanel>
           </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <!-- ============================ ANIMATIONS ============================ -->
+      <TabItem x:Name="AnimationsTab" Header="Animations">
+        <Grid Margin="0,0,0,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="270"/>
+            <ColumnDefinition Width="300"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+
+          <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,14,0" Padding="14">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top" Margin="6,2,0,10">
+                <TextBlock Style="{StaticResource CardTitle}" Text="When"/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,2,0,0" Text="The moments LEDBlinky can play an animation"/>
+              </StackPanel>
+              <ListBox x:Name="EventsList" SelectionChanged="EventsList_SelectionChanged">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                      <TextBlock Text="{Binding Current}" Foreground="{Binding CurrentBrush}" FontSize="12"
+                                 TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+
+          <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,0,14,0" Padding="14">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top" Margin="6,2,0,0">
+                <TextBlock Style="{StaticResource CardTitle}" Text="Animations"/>
+                <TextBlock x:Name="AnimationsSource" Style="{StaticResource Muted}" Margin="0,2,0,10" TextWrapping="Wrap"/>
+                <TextBox x:Name="AnimSearchBox" TextChanged="AnimSearch_TextChanged" Margin="0,0,6,10" ToolTip="Search by name"/>
+              </StackPanel>
+              <ListBox x:Name="AnimationsList" SelectionChanged="AnimationsList_SelectionChanged">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                                 TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding Folder}" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                 TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+
+          <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0" Padding="20">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="0,0,8,0">
+                <TextBlock x:Name="AnimTitle" Style="{StaticResource CardTitle}" FontSize="20" Text="Pick an animation"
+                           TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="AnimInfo" Style="{StaticResource Muted}" Margin="0,4,0,14"/>
+
+                <Border Background="{StaticResource InputBrush}" CornerRadius="12" Padding="16"
+                        BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+                  <StackPanel>
+                    <Border x:Name="PreviewMenuStrip" Background="{StaticResource PanelBrush}" CornerRadius="10" Padding="10,6"
+                            Margin="0,0,0,12" BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+                      <ItemsControl x:Name="PreviewMenu" ItemTemplate="{StaticResource LedTemplate}" HorizontalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                      </ItemsControl>
+                    </Border>
+                    <ItemsControl x:Name="PreviewPlayers" Tag="2">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Margin="6" Padding="8,10" CornerRadius="10" BorderThickness="1"
+                                  BorderBrush="{StaticResource LineBrush}" Background="#0B0E15">
+                            <StackPanel HorizontalAlignment="Center">
+                              <TextBlock Text="{Binding Title}" HorizontalAlignment="Center" FontWeight="Bold"
+                                         Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6"/>
+                              <ItemsControl ItemsSource="{Binding StartCoin}" ItemTemplate="{StaticResource LedTemplate}"
+                                            HorizontalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                              </ItemsControl>
+                              <ItemsControl ItemsSource="{Binding Buttons}" ItemTemplate="{StaticResource LedTemplate}"
+                                            HorizontalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><UniformGrid Columns="{Binding Columns}"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                              </ItemsControl>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+
+                <WrapPanel Margin="0,14,0,0">
+                  <Button x:Name="PlayButton" Content="Play" Margin="0,0,8,8" Click="PlayAnim_Click" IsEnabled="False"/>
+                </WrapPanel>
+                <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,0"
+                           Text="A preview on the picture, from your wiring. To see it on the real buttons, save and let LEDBlinky play it."/>
+
+                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,18,0,8" x:Name="AssignLabel" Text="Use it"/>
+                <WrapPanel>
+                  <Button x:Name="AssignButton" Content="Use for the selected moment" Style="{StaticResource AccentButton}"
+                          Margin="0,0,8,8" Click="AssignAnim_Click" IsEnabled="False"/>
+                  <Button x:Name="ClearAnimButton" Content="No animation for this moment" Margin="0,0,8,8"
+                          Click="ClearAnim_Click" IsEnabled="False"/>
+                </WrapPanel>
+
+                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,18,0,8" Text="Save"/>
+                <TextBlock x:Name="AnimSaveStatus" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <WrapPanel>
+                  <Button x:Name="SaveAnimButton" Content="Save to LEDBlinky" Style="{StaticResource AccentButton}"
+                          Margin="0,0,8,8" Click="SaveAnim_Click" IsEnabled="False"/>
+                  <Button x:Name="DiscardAnimButton" Content="Discard changes" Margin="0,0,8,8"
+                          Click="DiscardAnim_Click" IsEnabled="False"/>
+                </WrapPanel>
+                <TextBlock Style="{StaticResource Muted}" FontSize="12"
+                           Text="Saves Settings.ini in your LEDBlinky folder, with a backup first. Only the animation choices change. Restart LEDBlinky or your front end to use them."/>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
         </Grid>
       </TabItem>
 
