@@ -123,7 +123,8 @@ public sealed record AnimationEvent(string Title, string Description, string Sec
 public static class LedBlinkySettings
 {
     public const string FileName = "Settings.ini";
-    public const string AnimationsFolder = "Animations";
+    /// <summary>LEDBlinky only plays animations from its lwa folder (its "Install and Config" guide says so).</summary>
+    public const string AnimationsFolder = "lwa";
 
     public static readonly IReadOnlyList<AnimationEvent> Events = new[]
     {

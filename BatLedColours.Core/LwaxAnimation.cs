@@ -108,31 +108,25 @@ public sealed class LwaxAnimation
 
 public static class AnimationFiles
 {
-    /// <summary>Every .lwax and .lwa animation in LEDBlinky's Animations folder (and below), by name.</summary>
+    /// <summary>
+    /// The animations LEDBlinky can choose from: every .lwax file in its lwa folder. Its GameSpecific folder holds
+    /// per-game overrides, not choices, so it is not listed.
+    /// </summary>
     public static List<string> List(string ledBlinkyFolder)
     {
         var dir = Path.Combine(ledBlinkyFolder, LedBlinkySettings.AnimationsFolder);
-        var list = new List<string>();
         try
         {
             if (Directory.Exists(dir))
-                list.AddRange(Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
-                    .Where(f => f.EndsWith(".lwax", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".lwa", StringComparison.OrdinalIgnoreCase)));
+                return Directory.EnumerateFiles(dir, "*.lwax", SearchOption.TopDirectoryOnly)
+                    .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).ToList();
         }
-        catch { /* unreadable folder: show what we have */ }
-        return list.OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).ToList();
+        catch { /* unreadable folder: show nothing */ }
+        return new List<string>();
     }
 
-    /// <summary>
-    /// What Settings.ini stores for a file: its path inside the Animations folder (LEDBlinky's own entries are just
-    /// the file name), or the full path for a file elsewhere.
-    /// </summary>
-    public static string SettingValue(string ledBlinkyFolder, string file)
-    {
-        var dir = Path.GetFullPath(Path.Combine(ledBlinkyFolder, LedBlinkySettings.AnimationsFolder)) + Path.DirectorySeparatorChar;
-        var full = Path.GetFullPath(file);
-        return full.StartsWith(dir, StringComparison.OrdinalIgnoreCase) ? full[dir.Length..] : full;
-    }
+    /// <summary>What Settings.ini stores for a file: its name, as LEDBlinky does.</summary>
+    public static string SettingValue(string file) => Path.GetFileName(file);
 
     /// <summary>The file a Settings.ini value points at, if it can be found.</summary>
     public static string? Resolve(string ledBlinkyFolder, string? value)
@@ -140,13 +134,58 @@ public static class AnimationFiles
         if (string.IsNullOrWhiteSpace(value)) return null;
         try
         {
-            if (Path.IsPathRooted(value)) return File.Exists(value) ? value : null;
-            var inAnims = Path.Combine(ledBlinkyFolder, LedBlinkySettings.AnimationsFolder, value);
-            if (File.Exists(inAnims)) return inAnims;
-            var inRoot = Path.Combine(ledBlinkyFolder, value);
-            if (File.Exists(inRoot)) return inRoot;
+            var path = Path.IsPathRooted(value) ? value : Path.Combine(ledBlinkyFolder, LedBlinkySettings.AnimationsFolder, value);
+            return File.Exists(path) ? path : null;
         }
-        catch { /* odd characters in a path: treat as not found */ }
-        return null;
+        catch { return null; }
     }
+}
+
+/// <summary>
+/// Command lines for LEDBlinky.exe, from its "Install and Config" guide, so the app can show things on the real
+/// buttons: 14 sets ports, 11 stops an animation, 15 lights a game's controls, and an .lwax name plays one.
+/// </summary>
+public static class LedBlinkyCommands
+{
+    /// <summary>
+    /// Lights buttons: label to red, green, blue (0-48). Uses the label form of command 14
+    /// (P1B1,R,48|P1B1,G,0|...), with S for single-colour LEDs, from the user's wiring.
+    /// </summary>
+    public static string SetButtons(IReadOnlyDictionary<string, (int R, int G, int B)> colours, IEnumerable<PortRow> ports)
+    {
+        var parts = new List<string>();
+        foreach (var g in ports.Where(p => p.Label.Length > 0).GroupBy(p => p.Label, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!colours.TryGetValue(g.Key, out var c)) continue;
+            foreach (var type in g.Select(p => p.Type.ToUpperInvariant()).Distinct())
+            {
+                int v = type switch { "R" => c.R, "G" => c.G, "B" => c.B, _ => Math.Max(c.R, Math.Max(c.G, c.B)) };
+                parts.Add($"{g.Key},{(type is "R" or "G" or "B" ? type : "S")},{Math.Clamp(v, 0, LedColour.Max)}");
+            }
+        }
+        return parts.Count == 0 ? "" : "14 " + string.Join("|", parts);
+    }
+
+    /// <summary>Sets ports by number on their own controller, labelled or not: for finding which port is which.</summary>
+    public static string SetPorts(IEnumerable<PortRow> ports, int level)
+    {
+        var parts = ports.Where(p => p.Number > 0)
+            .Select(p => $"{(p.ControllerName.Length > 0 ? p.ControllerName : p.ControllerType)},{p.ControllerId},{p.Number},{Math.Clamp(level, 0, LedColour.Max)}")
+            .ToList();
+        return parts.Count == 0 ? "" : "14 " + string.Join("|", parts);
+    }
+
+    /// <summary>Every wired port off.</summary>
+    public static string AllOff(IEnumerable<PortRow> ports)
+    {
+        var labels = ports.Where(p => p.Label.Length > 0).Select(p => p.Label).Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(l => l, _ => (0, 0, 0), StringComparer.OrdinalIgnoreCase);
+        return SetButtons(labels, ports);
+    }
+
+    public static string PlayAnimation(string fileName) => Quote(Path.GetFileName(fileName));
+    public const string StopAnimation = "11";
+    public static string LightGame(string rom, string emulator) => $"15 {Quote(rom)} {Quote(emulator)}";
+
+    static string Quote(string s) => "\"" + s.Replace("\"", "") + "\"";
 }

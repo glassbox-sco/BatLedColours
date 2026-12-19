@@ -266,14 +266,18 @@ public static class Program
         Check(anim.Fits(ports) && !anim.Fits(ports.Select(p => new PortRow { ControllerId = "2", ControllerType = "6", Number = p.Number, Label = p.Label, Type = p.Type })), "knows which controllers it fits");
 
         var lb = Path.Combine(root, "LB");
-        Directory.CreateDirectory(Path.Combine(lb, "Animations", "Mine"));
-        File.WriteAllText(Path.Combine(lb, "Animations", "x.lwax"), "<LEDAnimation/>");
-        File.WriteAllText(Path.Combine(lb, "Animations", "Mine", "y.lwax"), "<LEDAnimation/>");
+        Directory.CreateDirectory(Path.Combine(lb, "lwa", "GameSpecific", "GameStart"));
+        File.WriteAllText(Path.Combine(lb, "lwa", "x.lwax"), "<LEDAnimation/>");
+        File.WriteAllText(Path.Combine(lb, "lwa", "GameSpecific", "GameStart", "joust.lwax"), "<LEDAnimation/>");
         var files = AnimationFiles.List(lb);
-        Check(files.Count == 2, "finds animations, including subfolders");
-        Check(AnimationFiles.SettingValue(lb, files.First(f => f.EndsWith("x.lwax"))) == "x.lwax", "stores just the name, like LEDBlinky");
-        Check(AnimationFiles.SettingValue(lb, files.First(f => f.EndsWith("y.lwax"))) == Path.Combine("Mine", "y.lwax"), "or the path inside Animations");
+        Check(files.Count == 1 && AnimationFiles.SettingValue(files[0]) == "x.lwax", "lists the lwa folder, not the per-game overrides; stores just the name");
         Check(AnimationFiles.Resolve(lb, "x.lwax") != null && AnimationFiles.Resolve(lb, "nope.lwax") == null && AnimationFiles.Resolve(lb, "") == null, "finds the file a setting names");
+
+        var cmd = LedBlinkyCommands.SetButtons(new Dictionary<string, (int, int, int)> { ["P1B1"] = (48, 0, 24), ["EXIT"] = (10, 30, 0) }, ports);
+        Check(cmd == "14 P1B1,R,48|P1B1,G,0|P1B1,B,24|EXIT,S,30", "builds LEDBlinky's set-ports command from the wiring");
+        Check(LedBlinkyCommands.SetPorts(new[] { new PortRow { ControllerName = "iPACUltimateIO", ControllerId = "1", Number = 7 } }, 48) == "14 iPACUltimateIO,1,7,48", "lights a port by number");
+        Check(LedBlinkyCommands.AllOff(ports) == "14 P1B1,R,0|P1B1,G,0|P1B1,B,0|EXIT,S,0", "all off");
+        Check(LedBlinkyCommands.LightGame("sf2", "MAME") == "15 \"sf2\" \"MAME\"" && LedBlinkyCommands.PlayAnimation(Path.Combine("x", "lwa", "a b.lwax")) == "\"a b.lwax\"", "game and animation commands");
     }
 
     static void Wiring(string root)

@@ -1342,12 +1342,12 @@ public partial class MainWindow : Window
         _anims = LedBlinkyFolder.Length == 0 ? new List<AnimVm>() : AnimationFiles.List(LedBlinkyFolder).Select(f => new AnimVm
         {
             Path = f,
-            Value = AnimationFiles.SettingValue(LedBlinkyFolder, f),
-            Folder = System.IO.Path.GetDirectoryName(AnimationFiles.SettingValue(LedBlinkyFolder, f)) is { Length: > 0 } d ? d : "",
+            Value = AnimationFiles.SettingValue(f),
+            Folder = "",
         }).ToList();
         AnimationsSource.Text = _anims.Count > 0
             ? $"{_anims.Count} in {Path.Combine(LedBlinkyFolder, LedBlinkySettings.AnimationsFolder)}"
-            : "No animations found in your LEDBlinky folder's Animations folder.";
+            : "No animations found in your LEDBlinky folder's lwa folder.";
         ApplyAnimFilter();
 
         var selectedKey = (EventsList.SelectedItem as EventVm)?.Event.Key;
@@ -1547,6 +1547,100 @@ public partial class MainWindow : Window
         _animDirty = false;
         LoadAnimations();
         Footer("Animation changes discarded");
+    }
+
+    // ------------------------------------------------------------------ the real buttons (through LEDBlinky.exe)
+
+    bool _cabinetAnimPlaying;
+
+    /// <summary>Runs LEDBlinky.exe with one of its documented commands, so the real buttons show something.</summary>
+    bool RunLedBlinky(string args, string what)
+    {
+        var exe = Path.Combine(LedBlinkyFolder, "LEDBlinky.exe");
+        if (args.Length == 0) return false;
+        if (!File.Exists(exe))
+        {
+            Info("LEDBlinky.exe wasn't found in your LEDBlinky folder (Setup tab), so nothing can be shown on the cabinet from here.");
+            return false;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe, args)
+            {
+                WorkingDirectory = LedBlinkyFolder,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            Footer(what);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Info("Couldn't run LEDBlinky.exe:\n" + ex.Message);
+            return false;
+        }
+    }
+
+    (int R, int G, int B) Rgb(string? colour)
+    {
+        if (string.IsNullOrWhiteSpace(colour)) return (0, 0, 0);
+        var c = _palette.Find(colour);
+        if (c != null) return (c.R, c.G, c.B);
+        var parts = colour.Split(',');
+        if (parts.Length == 3 && parts.All(x => int.TryParse(x.Trim(), out _)))
+            return (int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]));
+        if (int.TryParse(colour, out var level)) return (level, level, level);
+        return (0, 0, 0);
+    }
+
+    void ShowGameOnCabinet_Click(object sender, RoutedEventArgs e)
+    {
+        var first = Selected.FirstOrDefault();
+        if (first == null || _system == null) return;
+        var colours = Effective(first, out _, out _);
+        var leds = _cabinet.All.ToDictionary(c => c.LedLabel,
+            c => colours.TryGetValue(c.Control, out var v) ? Rgb(v) : (0, 0, 0), StringComparer.OrdinalIgnoreCase);
+        RunLedBlinky(LedBlinkyCommands.SetButtons(leds, _ports.Select(p => p.Row)),
+            $"Showing {(first.IsDefault ? "the default" : first.DisplayName)} on the cabinet (as painted here, saved or not).");
+    }
+
+    void TestGameOnCabinet_Click(object sender, RoutedEventArgs e)
+    {
+        var first = Selected.FirstOrDefault(g => !g.IsDefault);
+        if (first == null || _system == null) { Info("Pick a game first."); return; }
+        if (_dirty) Info("LEDBlinky lights what's saved: save first to see your latest changes.");
+        RunLedBlinky(LedBlinkyCommands.LightGame(first.Rom, _system.SentAs),
+            $"LEDBlinky is lighting {first.DisplayName} the way it will when the game starts.");
+    }
+
+    void CabinetAnim_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cabinetAnimPlaying)
+        {
+            RunLedBlinky(LedBlinkyCommands.StopAnimation, "Stopped the animation on the cabinet.");
+            _cabinetAnimPlaying = false;
+            CabinetAnimButton.Content = "Play on the cabinet";
+            return;
+        }
+        if (AnimationsList.SelectedItem is not AnimVm a) return;
+        if (RunLedBlinky(LedBlinkyCommands.PlayAnimation(a.Path), $"Playing {a.Name} on the cabinet."))
+        {
+            _cabinetAnimPlaying = true;
+            CabinetAnimButton.Content = "Stop on the cabinet";
+        }
+    }
+
+    void LightPorts_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = PortsGrid.SelectedItems.OfType<PortVm>().Select(p => p.Row).ToList();
+        if (selected.Count == 0) { Info("Select one or more ports in the list first."); return; }
+        RunLedBlinky(LedBlinkyCommands.SetPorts(selected, LedColour.Max),
+            $"Lit port{(selected.Count == 1 ? "" : "s")} {string.Join(", ", selected.Select(p => p.Number))} on the cabinet.");
+    }
+
+    void AllPortsOff_Click(object sender, RoutedEventArgs e)
+    {
+        RunLedBlinky(LedBlinkyCommands.SetPorts(_ports.Select(p => p.Row), 0), "All LEDs off.");
     }
 
     // ------------------------------------------------------------------ wiring tab

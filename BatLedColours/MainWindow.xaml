@@ -234,6 +234,14 @@
                   <Button x:Name="UseDefaultButton" Content="Go back to the default" Margin="0,0,8,8" Click="UseDefault_Click"
                           ToolTip="Removes this game's own colours, so it uses the system default again"/>
                 </WrapPanel>
+
+                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,10,0,8" Text="On the cabinet"/>
+                <WrapPanel x:Name="CabinetActionsPanel">
+                  <Button Content="Show on the cabinet" Margin="0,0,8,8" Click="ShowGameOnCabinet_Click"
+                          ToolTip="Lights the real buttons as painted here, before you save"/>
+                  <Button Content="Test as LEDBlinky will" Margin="0,0,8,8" Click="TestGameOnCabinet_Click"
+                          ToolTip="Asks LEDBlinky to light this game's controls from the saved files, exactly as when it starts"/>
+                </WrapPanel>
               </StackPanel>
             </ScrollViewer>
           </Border>
@@ -319,6 +327,9 @@
                   <TextBox x:Name="NewLabelBox" Margin="0,12,0,0" ToolTip="For example P1B1, P2START, P1COIN, EXIT"/>
                   <TextBlock x:Name="LabelSuggestions" Style="{StaticResource Muted}" Margin="0,6,0,0" FontSize="12"/>
                   <WrapPanel Margin="0,12,0,0">
+                    <Button Content="Light selected ports" Margin="0,0,8,8" Click="LightPorts_Click"
+                            ToolTip="Lights the selected ports on the real cabinet, so you can see which LED each one is"/>
+                    <Button Content="All off" Margin="0,0,8,8" Click="AllPortsOff_Click"/>
                     <Button Content="Name selected ports" Margin="0,0,8,8" Click="NameSelectedPorts_Click"/>
                     <Button Content="Clear selected ports" Margin="0,0,8,8" Click="ClearSelectedPorts_Click"
                             ToolTip="Marks the ports as unused"/>
@@ -447,9 +458,11 @@
 
                 <WrapPanel Margin="0,14,0,0">
                   <Button x:Name="PlayButton" Content="Play" Margin="0,0,8,8" Click="PlayAnim_Click" IsEnabled="False"/>
+                  <Button x:Name="CabinetAnimButton" Content="Play on the cabinet" Margin="0,0,8,8" Click="CabinetAnim_Click"
+                          ToolTip="LEDBlinky plays it on your real buttons"/>
                 </WrapPanel>
                 <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,0"
-                           Text="A preview on the picture, from your wiring. To see it on the real buttons, save and let LEDBlinky play it."/>
+                           Text="The picture previews it from your wiring; Play on the cabinet has LEDBlinky play it on the real buttons."/>
 
                 <TextBlock Style="{StaticResource FieldLabel}" Margin="0,18,0,8" x:Name="AssignLabel" Text="Use it"/>
                 <WrapPanel>
