@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BatLedColours: button colours for every game, saved into LEDBlinky</title>
-<meta name="description" content="BatLedColours is a Windows app for choosing the arcade button colours of every game an emulator runs, saved straight into LEDBlinky.">
+<title>BatLedColours: a modern configuration app for LEDBlinky</title>
+<meta name="description" content="BatLedColours is a modern Windows configuration app for LEDBlinky: wire up your LED buttons, colour every game an emulator runs, and pick and preview animations.">
 <meta property="og:title" content="BatLedColours">
 <meta property="og:description" content="Paint your cabinet's buttons for every game in RetroBat, and LEDBlinky lights them when the game starts.">
 <meta property="og:image" content="icon-256.png">
@@ -43,6 +43,9 @@
   .hero { padding: clamp(28px, 5vw, 64px) 0 clamp(36px, 5vw, 64px); }
   .hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
   .hero h1 { font-size: clamp(3rem, 5.6vw, 5rem); }
+  .beta { margin: 0 0 18px; font-size: .95rem; color: var(--on-night-muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .beta span { font-weight: 700; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: #FBBF24; border: 1px solid #FBBF24; background: #2A2410; border-radius: 999px; padding: 2px 10px; }
+  .beta a { color: #8FD6FA; }
   .lede { margin-top: 22px; font-size: 1.12rem; max-width: 34ch; }
   .actions { margin-top: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; }
   .btn { display: inline-block; background: var(--cyan); color: var(--cyan-ink); font-weight: 700; padding: 14px 24px; border-radius: 10px; text-decoration: none; box-shadow: 0 3px 0 #0B6FA3; }
@@ -72,7 +75,7 @@
   h2 { font-size: clamp(2.5rem, 5vw, 4rem); }
   .sec-head p { margin-top: 14px; color: var(--muted); font-size: 1.08rem; }
 
-  .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+  .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
   .flow li { position: relative; padding: 18px 16px 20px 0; }
   .flow li::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--line); }
   .flow li:first-child::before { background: linear-gradient(90deg, var(--glow), var(--line)); }
@@ -148,8 +151,9 @@
   <div class="hero">
     <div class="wrap hero-grid">
       <div>
+        <p class="beta"><span>Beta</span> A test version: <a href="https://github.com/glassbox-sco/BatLedColours/issues">tell us</a> what doesn't work.</p>
         <h1>Paint every game's buttons, once</h1>
-        <p class="lede">BatLedColours is a Windows app for choosing the arcade button colours of every game in RetroBat. It saves them straight into LEDBlinky, so the right buttons light the moment a game starts.</p>
+        <p class="lede">BatLedColours is a modern configuration app for LEDBlinky. Wire up your LED buttons, colour every game in RetroBat, and pick and preview animations, all saved straight into LEDBlinky's own files. It replaces LEDBlinky's dated setup tools, not LEDBlinky itself.</p>
         <div class="actions">
           <a class="btn" href="https://github.com/glassbox-sco/BatLedColours/releases/latest">Download BatLedColours.exe</a>
           <a class="plain" href="#how">How it works</a>
@@ -188,6 +192,7 @@
       <p>BatLedColours writes the colours. LEDBlinky reads them. BatLedBlinky tells LEDBlinky which game is starting.</p>
     </div>
     <ol class="flow">
+      <li><b>Wire it up</b><span>Name each LED port and press the cabinet button to record its key. Light ports from the app to see which LED is which.</span></li>
       <li><b>Pick a system</b><span>Your systems and games come from RetroBat's roms folder, with names from <code>gamelist.xml</code>.</span></li>
       <li><b>Paint buttons</b><span>One game, a hundred games, or the default for the whole system.</span></li>
       <li><b>Save</b><span>Into <code>LEDBlinkyControls.xml</code>, the file LEDBlinky's own Controls Editor uses. A backup is made first.</span></li>
@@ -200,11 +205,15 @@
   <div class="wrap">
     <div class="sec-head"><h2 id="feat-h">Made for a whole collection</h2></div>
     <div class="feat">
+      <div class="f-a"><h3>Wiring without the wizard</h3><p>Every LED port in one list: which button it lights, its colour channel and its input code. Press a button on the cabinet to fill in its code, and light ports straight from the app to check them.</p></div>
+      <div class="f-b"><h3>Animations, previewed</h3><p>Choose what plays when the front end starts, a game launches, while you play and more. Each animation plays on a picture of your own panel, or on the real buttons.</p></div>
       <div class="f-a"><h3>Defaults first, then the exceptions</h3><p>Set a system's default layout once and every game uses it. Only the games that need something different get their own colours, and <em>Go back to the default</em> undoes that.</p></div>
       <div class="f-b"><h3>Copy and paste layouts</h3><p>Copy Street Fighter's six colours and paste them onto every fighter in one go. Copy Player 1 to Player 2 with one click.</p></div>
       <div class="f-c"><h3>Your colour names</h3><p>Uses the colours in LEDBlinky's <code>Color-RGB.ini</code>, and adds your own.</p></div>
       <div class="f-d"><h3>MAME aware</h3><p>Shows LEDBlinky's original cabinet colours from <code>Colors.ini</code>, and saves fbneo, neogeo and CPS games under MAME.</p></div>
-      <div class="f-e"><h3>Careful with your file</h3><p>Only colours change. Input codes, voices and front ends stay as they were, and every save is backed up.</p></div>
+      <div class="f-e"><h3>Careful with your files</h3><p>Only what you change is written. Everything else in LEDBlinky's files stays exactly as it was, and every save is backed up first.</p></div>
+      <div class="f-a"><h3>See it on the real buttons</h3><p>Show a game's colours on the cabinet before you save, or ask LEDBlinky to light a saved game exactly as it will when the game starts.</p></div>
+      <div class="f-b"><h3>Keeps itself up to date</h3><p>The app tells you when a new version is out, and shows what's new.</p></div>
     </div>
   </div>
 </section>
@@ -224,6 +233,7 @@
 <section aria-labelledby="faq-h">
   <div class="wrap faq">
     <div class="sec-head"><h2 id="faq-h">Questions</h2></div>
+    <details><summary>Does it replace LEDBlinky?</summary><p>No. LEDBlinky still does the lighting. BatLedColours replaces its configuration tools: the wiring wizard, the controls editor and the animation choices. Adding a brand-new LED controller still needs LEDBlinky's wizard once.</p></details>
     <details><summary>Do I need BatLedBlinky?</summary><p>To light buttons from RetroBat, yes, or something else that starts LEDBlinky with the game and emulator name. BatLedColours only sets the colours; it uses the same emulator names BatLedBlinky sends.</p></details>
     <details><summary>A game I painted doesn't light up</summary><p>Check the Setup tab says it found LEDBlinkyInputMap.xml (that's how it knows which LED each button is), and that BatLedBlinky's log shows the same emulator name as the system's entry in BatLedColours.</p></details>
     <details><summary>My cabinet has 8 buttons, or 4 players</summary><p>The picture is drawn from your own wiring file, so it matches your panel: up to 4 players, up to 12 buttons each, plus your menu buttons along the top. Or set it up by hand on the Setup tab.</p></details>
@@ -235,7 +245,7 @@
 <section class="closing">
   <div class="wrap">
     <img src="icon-256.png" alt="">
-    <div><h2>Every game, its own colours</h2><p>Free and open source. Made in 2026 by Calum Roberts and Claude (Anthropic).</p></div>
+    <div><h2>Your cabinet, set up properly</h2><p>Free and open source. Made in 2026 by Calum Roberts and Claude (Anthropic).</p></div>
     <a class="btn" href="https://github.com/glassbox-sco/BatLedColours/releases/latest">Download</a>
   </div>
 </section>

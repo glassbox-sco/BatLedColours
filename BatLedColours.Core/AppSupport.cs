@@ -13,6 +13,11 @@ public static class AppInfo
     public const string Name = "BatLedColours";
     public const string Author = "Calum Roberts and Claude (Anthropic)";
     public const int YearMade = 2026;
+
+    /// <summary>Shown as a badge in the window and after the version number. Set to "" for a full release.</summary>
+    public const string Stage = "Beta";
+
+    public static string VersionWithStage => Stage.Length == 0 ? Version : Version + " " + Stage.ToLowerInvariant();
     public const string Description =
         "BatLedColours sets the arcade button colours for every game an emulator runs, and saves them into " +
         "LEDBlinkyControls.xml, the file LEDBlinky reads when a game starts. It is the colour companion to " +

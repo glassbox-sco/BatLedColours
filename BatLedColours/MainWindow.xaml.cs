@@ -2039,10 +2039,12 @@ public partial class MainWindow : Window
     void InitAbout()
     {
         AboutName.Text = AppInfo.Name;
-        AboutVersion.Text = "Version " + AppInfo.Version;
+        AboutVersion.Text = "Version " + AppInfo.VersionWithStage;
+        StageBadgeText.Text = AppInfo.Stage.ToUpperInvariant();
+        StageBadge.Visibility = AppInfo.Stage.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AboutMadeBy.Text = $"Made in {AppInfo.YearMade} by {AppInfo.Author}";
         AboutDescription.Text = AppInfo.Description;
-        AboutVersionValue.Text = AppInfo.Version;
+        AboutVersionValue.Text = AppInfo.VersionWithStage + (AppInfo.Stage.Length > 0 ? " (a test version: please report problems)" : "");
         AboutYearValue.Text = AppInfo.YearMade.ToString();
         AboutAuthorValue.Text = AppInfo.Author;
         AboutFolderValue.Text = AppSettings.Dir;
@@ -2050,7 +2052,7 @@ public partial class MainWindow : Window
         AboutWebsiteButton.Tag = AppInfo.WebsiteUrl;
         AboutIssuesButton.Tag = AppInfo.IssuesUrl;
         AboutSisterButton.Tag = AppInfo.SisterAppUrl;
-        FooterVersion.Text = $"{AppInfo.Name} {AppInfo.Version}  \u00b7  {AppInfo.Copyright}";
+        FooterVersion.Text = $"{AppInfo.Name} {AppInfo.VersionWithStage}  \u00b7  {AppInfo.Copyright}";
         FooterText.Text = "Pick a system, pick games, pick a colour, click buttons, then Save to LEDBlinky.";
     }
 
