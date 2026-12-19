@@ -2,7 +2,7 @@
 
 <img src="assets/icon-256.png" width="96" align="right" alt="BatLedColours icon">
 
-A modern Windows configuration app for **LEDBlinky**: wire up your LED buttons, and choose the button colours of **every game an emulator runs**, saved straight into the files LEDBlinky reads. It replaces LEDBlinky's dated configuration tools, not LEDBlinky itself. It is the colour companion to [BatLedBlinky](https://github.com/glassbox-sco/BatLedBlinky), which tells LEDBlinky which game **RetroBat** is starting.
+A Windows configuration app for **LEDBlinky**: wire up your LED buttons, choose the button colours of **every game an emulator runs**, and pick animations, all saved straight into the files LEDBlinky reads. LEDBlinky still does the lighting. It is the colour companion to [BatLedBlinky](https://github.com/glassbox-sco/BatLedBlinky), which tells LEDBlinky which game **RetroBat** is starting.
 
 ```
 BatLedColours  ->  LEDBlinkyControls.xml  <-  LEDBlinky reads it  <-  BatLedBlinky: "sf2" "MAME"
