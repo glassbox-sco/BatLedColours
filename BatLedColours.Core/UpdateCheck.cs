@@ -14,12 +14,14 @@ public sealed record UpdateInfo(string Version, string Url, string Notes);
 /// </summary>
 public static class UpdateCheck
 {
-    /// <summary>"v0.2.0", "0.2", "V1.2.3-beta" become comparable versions; anything else gives null.</summary>
+    /// <summary>"v0.2.0", "0.2", "V1.2.3-beta", "v0.2.0Beta" become comparable versions; anything else gives null.</summary>
     public static Version? Parse(string? tag)
     {
         var t = (tag ?? "").Trim().TrimStart('v', 'V');
-        var cut = t.IndexOfAny(new[] { '-', '+', ' ' });
-        if (cut >= 0) t = t[..cut];
+        int cut = 0;
+        while (cut < t.Length && (char.IsDigit(t[cut]) || t[cut] == '.')) cut++;
+        t = t[..cut].TrimEnd('.'); // "0.2.0Beta", "1.0.0-rc1" and "0.3 final" all keep just the numbers
+        if (t.Length == 0) return null;
         if (!Version.TryParse(t.Contains('.') ? t : t + ".0", out var v)) return null;
         return new Version(v.Major, v.Minor, Math.Max(v.Build, 0));
     }
@@ -41,7 +43,7 @@ public static class UpdateCheck
         var tag = Str("tag_name");
         if (Parse(tag) == null) return null;
         var url = Str("html_url");
-        return new UpdateInfo(tag.TrimStart('v', 'V'), url.Length > 0 ? url : AppInfo.ReleasesUrl, Str("body"));
+        return new UpdateInfo(Parse(tag)!.ToString(3), url.Length > 0 ? url : AppInfo.ReleasesUrl, Str("body"));
     }
 
     /// <summary>
