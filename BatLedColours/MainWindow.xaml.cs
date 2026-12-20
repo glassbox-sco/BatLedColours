@@ -71,6 +71,9 @@ public sealed class CabButtonVm
     public double ShineOpacity { get; init; }
     public string ColourName { get; init; } = "";
     public string Tip { get; init; } = "";
+
+    /// <summary>Hidden for the gap that keeps a short row of buttons lined up.</summary>
+    public Visibility Shown { get; init; } = Visibility.Visible;
 }
 
 public sealed class PlayerVm
@@ -156,6 +159,7 @@ public sealed class LedVm : INotifyPropertyChanged
     public string Label { get; init; } = "";
     public string WireLabel { get; init; } = "";
     public double Size { get; init; } = 40;
+    public Visibility Shown { get; init; } = Visibility.Visible;
     Brush _brush = Brushes.Black;
     public Brush Brush
     {
@@ -951,8 +955,6 @@ public partial class MainWindow : Window
 
     void ShowButtons(Dictionary<string, string> colours)
     {
-        static int ColumnsFor(int buttons) => buttons <= 4 ? Math.Max(1, buttons) : (buttons + 1) / 2;
-
         var unwiredSet = new HashSet<string>(_cabinet.Unwired.Select(c => c.Control), StringComparer.OrdinalIgnoreCase);
 
         CabButtonVm Make(string control, string label, double size)
@@ -983,7 +985,8 @@ public partial class MainWindow : Window
         {
             Title = "PLAYER " + p.Number,
             StartCoin = new[] { p.Start, p.Coin }.OfType<CabControl>().Select(c => Make(c.Control, c.Label, 40)).ToList(),
-            Buttons = p.Buttons.Select(b => Make(b.Control, b.Label, 58)).ToList(),
+            Buttons = BottomUp(p.Buttons.Select(b => Make(b.Control, b.Label, 58)).ToList(), ColumnsFor(p.Buttons.Count),
+                () => new CabButtonVm { Size = 58, Shown = Visibility.Hidden }),
             Columns = ColumnsFor(p.Buttons.Count),
         }).ToList();
         PlayersPanel.Tag = players.Count <= 1 ? 1 : 2;
@@ -1325,6 +1328,27 @@ public partial class MainWindow : Window
         SaveSettings();
     }
 
+    /// <summary>How many buttons go in one row of a player's area: one row up to 4, otherwise two rows.</summary>
+    static int ColumnsFor(int buttons) => buttons <= 4 ? Math.Max(1, buttons) : (buttons + 1) / 2;
+
+    /// <summary>
+    /// Orders buttons for a grid filled top to bottom so that button 1 starts the bottom row, as on most
+    /// panels: with 6 buttons, 4 5 6 on top and 1 2 3 underneath. A short last row is padded with gaps.
+    /// </summary>
+    static List<T> BottomUp<T>(List<T> buttons, int columns, Func<T> gap)
+    {
+        if (columns <= 0 || buttons.Count <= columns) return buttons;
+        var rows = new List<List<T>>();
+        for (int i = 0; i < buttons.Count; i += columns)
+        {
+            var row = buttons.Skip(i).Take(columns).ToList();
+            while (row.Count < columns) row.Add(gap());
+            rows.Add(row);
+        }
+        rows.Reverse();
+        return rows.SelectMany(r => r).ToList();
+    }
+
     // ------------------------------------------------------------------ animations tab
 
     string SettingsIniPath => LedBlinkyFolder.Length == 0 ? "" : Path.Combine(LedBlinkyFolder, LedBlinkySettings.FileName);
@@ -1435,8 +1459,9 @@ public partial class MainWindow : Window
         {
             Title = "PLAYER " + p.Number,
             StartCoin = new[] { p.Start, p.Coin }.OfType<CabControl>().Select(c => Led(c, c.Label, 30)).ToList(),
-            Buttons = p.Buttons.Select(b => Led(b, b.Label, 42)).ToList(),
-            Columns = p.Buttons.Count <= 4 ? Math.Max(1, p.Buttons.Count) : (p.Buttons.Count + 1) / 2,
+            Buttons = BottomUp(p.Buttons.Select(b => Led(b, b.Label, 42)).ToList(), ColumnsFor(p.Buttons.Count),
+                () => new LedVm { Size = 42, Shown = Visibility.Hidden }),
+            Columns = ColumnsFor(p.Buttons.Count),
         }).ToList();
         var menu = _cabinet.SystemButtons.Select(b => Led(b, b.Label.ToUpperInvariant(), 30)).ToList();
         PreviewPlayers.Tag = players.Count <= 1 ? 1 : 2;

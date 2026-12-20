@@ -272,7 +272,7 @@
   const spots = [];
   [[1, 225], [2, 615]].forEach(([p, cx]) => {
     for (let i = 0; i < 6; i++) {
-      const col = i % 3, row = Math.floor(i / 3);
+      const col = i % 3, row = 1 - Math.floor(i / 3); // button 1 starts the bottom row
       spots.push({ name: `P${p}_BUTTON${i + 1}`, label: `Player ${p} button ${i + 1}`, x: cx - 99 + col * 90 + row * 18, y: 112 + row * 82, r: 32 });
     }
     spots.push({ name: `P${p}_START`, label: `Player ${p} start`, x: cx - 150, y: 62, r: 17 });

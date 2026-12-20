@@ -10,7 +10,7 @@
   <Window.Resources>
     <!-- One LED in the animation preview: just its colour, glowing when lit -->
     <DataTemplate x:Key="LedTemplate">
-      <StackPanel Margin="6">
+      <StackPanel Margin="6" Visibility="{Binding Shown}">
         <Grid Width="{Binding Size}" Height="{Binding Size}">
           <Ellipse Fill="{Binding Brush}" Margin="-7" Opacity="0.35"/>
           <Ellipse Fill="#0A0D14"/>
@@ -23,7 +23,7 @@
 
     <DataTemplate x:Key="CabTemplate">
       <Button Style="{StaticResource CabButton}" Click="CabButton_Click" MouseRightButtonUp="CabButton_RightClick"
-              ToolTip="{Binding Tip}"/>
+              ToolTip="{Binding Tip}" Visibility="{Binding Shown}"/>
     </DataTemplate>
   </Window.Resources>
 
