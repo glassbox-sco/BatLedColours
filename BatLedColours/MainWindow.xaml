@@ -73,39 +73,32 @@
       <TabItem x:Name="GamesTab" Header="Games">
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="230"/>
-            <ColumnDefinition Width="330"/>
+            <ColumnDefinition Width="380"/>
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
 
-          <!-- Systems -->
+          <!-- System and games -->
           <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,14,0" Padding="14">
             <DockPanel>
-              <StackPanel DockPanel.Dock="Top" Margin="6,2,0,10">
-                <TextBlock Style="{StaticResource CardTitle}" Text="Systems"/>
-                <TextBlock Style="{StaticResource Muted}" Margin="0,2,0,0" Text="From your RetroBat roms folder"/>
-              </StackPanel>
-              <ListBox x:Name="SystemsList" SelectionChanged="SystemsList_SelectionChanged">
-                <ListBox.ItemTemplate>
-                  <DataTemplate>
-                    <StackPanel>
-                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-                      <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource MutedBrush}" FontSize="12"
-                                 TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-            </DockPanel>
-          </Border>
-
-          <!-- Games -->
-          <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,0,14,0" Padding="14">
-            <DockPanel>
               <StackPanel DockPanel.Dock="Top" Margin="6,2,0,0">
+                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,0,0,6" Text="System"/>
+                <ComboBox x:Name="SystemsList" Margin="0,0,6,14" MaxDropDownHeight="520"
+                          SelectionChanged="SystemsList_SelectionChanged"
+                          ToolTip="The systems in your RetroBat roms folder, and any others LEDBlinky already knows">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                        <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                   TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+
                 <TextBlock x:Name="GamesTitle" Style="{StaticResource CardTitle}" Text="Games"/>
                 <TextBlock x:Name="GamesSubtitle" Style="{StaticResource Muted}" Margin="0,2,0,10"
-                           Text="Pick a system on the left"/>
+                           Text="Pick a system above"/>
                 <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" Margin="0,0,6,8"
                          ToolTip="Search by name or ROM"/>
                 <DockPanel Margin="0,0,6,10">
@@ -148,7 +141,7 @@
           </Border>
 
           <!-- Editor -->
-          <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0" Padding="20">
+          <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0" Padding="20">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel Margin="0,0,8,0">
                 <TextBlock x:Name="EditorTitle" Style="{StaticResource CardTitle}" FontSize="20" Text="Nothing selected"
