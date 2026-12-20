@@ -474,6 +474,36 @@
                           Click="ClearAnim_Click" IsEnabled="False"/>
                 </WrapPanel>
 
+                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,22,0,4" Text="While you browse games"/>
+                <CheckBox x:Name="DemoBox" Margin="0,6,0,0" Content="Light each game's buttons as you move through the list"
+                          Checked="BrowseSetting_Changed" Unchecked="BrowseSetting_Changed"/>
+                <Grid Margin="0,10,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="230"/>
+                    <ColumnDefinition Width="*" MaxWidth="260"/>
+                    <ColumnDefinition Width="90"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"
+                             Text="Wait after you stop scrolling"/>
+                  <Slider Grid.Row="0" Grid.Column="1" x:Name="ScrollDelaySlider" Minimum="0" Maximum="5" Value="1"
+                          Foreground="{StaticResource AccentBrush}" ValueChanged="BrowseSlider_Changed"
+                          ToolTip="0 lights each game's buttons straight away"/>
+                  <TextBlock Grid.Row="0" Grid.Column="2" x:Name="ScrollDelayValue" Margin="12,0,0,0" VerticalAlignment="Center"
+                             Foreground="{StaticResource TextBrush}" Text="1 second"/>
+                  <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Margin="0,10,0,0" Foreground="{StaticResource TextBrush}"
+                             Text="Then keep them lit for"/>
+                  <Slider Grid.Row="1" Grid.Column="1" x:Name="DemoDurationSlider" Minimum="1" Maximum="60" Value="5" Margin="0,10,0,0"
+                          Foreground="{StaticResource AccentBrush}" ValueChanged="BrowseSlider_Changed"/>
+                  <TextBlock Grid.Row="1" Grid.Column="2" x:Name="DemoDurationValue" Margin="12,10,0,0" VerticalAlignment="Center"
+                             Foreground="{StaticResource TextBrush}" Text="5 seconds"/>
+                </Grid>
+                <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Text="The wait is why colours can lag a second behind the menu: set it to 0 to light each game straight away (on a slow PC, fast scrolling may then stutter). These are LEDBlinky's Demo Game Controls settings."/>
+
                 <TextBlock Style="{StaticResource FieldLabel}" Margin="0,18,0,8" Text="Save"/>
                 <TextBlock x:Name="AnimSaveStatus" TextWrapping="Wrap" Margin="0,0,0,10"/>
                 <WrapPanel>

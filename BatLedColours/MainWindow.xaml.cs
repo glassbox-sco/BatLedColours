@@ -1353,6 +1353,43 @@ public partial class MainWindow : Window
 
     string SettingsIniPath => LedBlinkyFolder.Length == 0 ? "" : Path.Combine(LedBlinkyFolder, LedBlinkySettings.FileName);
 
+    bool _fillingBrowse;
+
+    static string Seconds(int n) => n == 1 ? "1 second" : n + " seconds";
+
+    void LoadBrowseSettings()
+    {
+        _fillingBrowse = true;
+        try
+        {
+            int Num(string key, int fallback) =>
+                int.TryParse(_settingsIni?.Get("FEOptions", key)?.Trim(), out var v) ? v : fallback;
+            DemoBox.IsChecked = Num("DemoGameControls", 1) != 0;
+            ScrollDelaySlider.Value = Math.Clamp(Num("DemoScrollDelay", 1), 0, 5);
+            DemoDurationSlider.Value = Math.Clamp(Num("DemoDuration", 5), 1, 60);
+            ScrollDelayValue.Text = Seconds((int)ScrollDelaySlider.Value);
+            DemoDurationValue.Text = Seconds((int)DemoDurationSlider.Value);
+            bool enabled = _settingsIni != null;
+            DemoBox.IsEnabled = ScrollDelaySlider.IsEnabled = DemoDurationSlider.IsEnabled = enabled;
+        }
+        finally { _fillingBrowse = false; }
+    }
+
+    void BrowseSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _fillingBrowse || _settingsIni == null) return;
+        _animDirty = true;
+        RefreshAnimState();
+    }
+
+    void BrowseSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (ScrollDelayValue == null || DemoDurationValue == null) return; // still building the window
+        ScrollDelayValue.Text = Seconds((int)ScrollDelaySlider.Value);
+        DemoDurationValue.Text = Seconds((int)DemoDurationSlider.Value);
+        BrowseSetting_Changed(sender, e);
+    }
+
     void LoadAnimations()
     {
         StopPreview();
@@ -1390,6 +1427,7 @@ public partial class MainWindow : Window
 
         if (_settingsIni == null)
             SetStatus(AnimSaveStatus, "Settings.ini not found in your LEDBlinky folder. Run LEDBlinky's configuration once to create it.", Warn);
+        LoadBrowseSettings();
         RefreshAnimState();
     }
 
@@ -1551,6 +1589,9 @@ public partial class MainWindow : Window
         try
         {
             foreach (var ev in _events) _settingsIni.Set(ev.Event.Section, ev.Event.Key, ev.Value);
+            _settingsIni.Set("FEOptions", "DemoGameControls", DemoBox.IsChecked == true ? "1" : "0");
+            _settingsIni.Set("FEOptions", "DemoScrollDelay", ((int)ScrollDelaySlider.Value).ToString());
+            _settingsIni.Set("FEOptions", "DemoDuration", ((int)DemoDurationSlider.Value).ToString());
             var backup = _settingsIni.Save(SettingsIniPath, AppSettings.BackupDir);
             _animDirty = false;
             RefreshAnimState();
